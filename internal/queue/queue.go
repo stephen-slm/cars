@@ -165,18 +165,18 @@ func handleNewCompileRequest(data []byte, manager *sandbox.ContainerManager, rep
 
 	uploadFiles := []*files.File{{
 		ID:   sandboxRequest.ID,
-		Name: compiler.OutputFile,
+		Name: files.StandardOutput,
 		Data: []byte(strings.Join(resp.Output, "\n")),
 	}, {
 		ID:   sandboxRequest.ID,
-		Name: compiler.OutputErrFile,
+		Name: files.StandardError,
 		Data: []byte(strings.Join(resp.OutputError, "\n")),
 	}}
 
 	if !sandboxRequest.Compiler.Interpreter {
 		uploadFiles = append(uploadFiles, &files.File{
 			ID:   sandboxRequest.ID,
-			Name: compiler.CompilerOutputFile,
+			Name: files.CompilerOutput,
 			Data: []byte(strings.Join(resp.CompilerOutput, "\n")),
 		})
 	}

@@ -55,7 +55,6 @@ jobs:
           - { image: node, languages: 'node' }
           - { image: php, languages: 'php' }
           - { image: python, languages: 'python' }
-          - { image: python2, languages: 'python2' }
           - { image: ruby, languages: 'ruby' }
           - { image: rust, languages: 'rust' }
     steps:

@@ -58,20 +58,15 @@ func (s Server) GetCompileResult(_ context.Context, in *consumerv1.GetCompileRes
 		OutputError:     "",
 	}
 
-	compiler, ok := sandbox.Compilers[execution.Language]
-	if !ok {
-		return nil, status.Error(codes.Internal, "execution has an unknown language")
-	}
-
-	if data, outputErr := s.FileHandler.GetFile(parsedIDValue.String(), compiler.OutputFile); outputErr == nil {
+	if data, outputErr := s.FileHandler.GetFile(parsedIDValue.String(), files.StandardOutput); outputErr == nil {
 		resp.Output = string(data)
 	}
 
-	if data, outputErr := s.FileHandler.GetFile(parsedIDValue.String(), compiler.OutputErrFile); outputErr == nil {
+	if data, outputErr := s.FileHandler.GetFile(parsedIDValue.String(), files.StandardError); outputErr == nil {
 		resp.OutputError = string(data)
 	}
 
-	if data, outputErr := s.FileHandler.GetFile(parsedIDValue.String(), compiler.CompilerOutputFile); outputErr == nil {
+	if data, outputErr := s.FileHandler.GetFile(parsedIDValue.String(), files.CompilerOutput); outputErr == nil {
 		resp.CompilerOutput = string(data)
 	}
 

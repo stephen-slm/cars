@@ -1,5 +1,13 @@
 package files
 
+// Artifact names are shared by all languages so stored results remain readable
+// independently of the set of installed compilers.
+const (
+	StandardOutput = "output"
+	StandardError  = "output_error"
+	CompilerOutput = "compile"
+)
+
 type LocalConfig struct {
 	// LocalRootPath if set will be used as the directory the source and the output
 	// will be written into if its in local mode. If this is not set and local mode

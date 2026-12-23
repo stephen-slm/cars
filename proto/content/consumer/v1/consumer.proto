@@ -55,7 +55,6 @@ message GetTemplateRequest {
   // The language which template should be returned.
   string language = 1 [(validate.rules).string = {
     in: [
-      "python2",
       "python",
       "node",
       "rust",
@@ -110,7 +109,6 @@ message CreateCompileRequest {
   // result in a faulted request.
   string language = 1 [(validate.rules).string = {
     in: [
-      "python2",
       "python",
       "node",
       "rust",
