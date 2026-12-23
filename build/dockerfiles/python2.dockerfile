@@ -10,7 +10,7 @@ COPY . .
 
 RUN CGO_ENABLED=0 go build -o /runner ./cmd/services/cars-runner
 
-FROM pypy:2.7-buster
+FROM pypy:3.9-buster
 
 COPY --from=BUILDER /runner /runner
 
