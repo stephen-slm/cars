@@ -11,10 +11,17 @@ Cars is an **Compile And Run Sandbox**.
 
 </div>
 
-
-<p align="center">
-	<img src="./assets/simple-design.svg" alt="Size Limit CLI" width="1080">
-</p>
+```mermaid
+flowchart TD
+    client([Client]) <-->|gRPC| api[CARS API]
+    api -->|Submit job| queue[NSQ or SQS]
+    queue -->|Deliver job| loader[CARS Loader]
+    loader <-->|Compile and run| runner[Docker runner]
+    api <--> db[(PostgreSQL)]
+    loader --> db
+    api <--> files[(Local files or S3)]
+    loader <--> files
+```
 
 ## What?
 
