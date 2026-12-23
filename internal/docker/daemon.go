@@ -1,57 +1,22 @@
 package docker
 
 import (
-	"encoding/json"
-	"os"
-	"sync"
+	"context"
+	"fmt"
 
-	"github.com/pkg/errors"
-	"github.com/rs/zerolog/log"
+	"github.com/moby/moby/api/types/system"
+	"github.com/moby/moby/client"
 )
 
-type dockerDaemonConfig struct {
-	Runtimes map[string]struct {
-		Path string `json:"path"`
-	} `json:"runtimes"`
-}
+// DaemonInfo verifies API compatibility before querying the configured daemon.
+func DaemonInfo(ctx context.Context, dockerClient *client.Client) (system.Info, error) {
+	if _, err := dockerClient.Ping(ctx, client.PingOptions{NegotiateAPIVersion: true}); err != nil {
+		return system.Info{}, fmt.Errorf("negotiate Docker Engine API: %w", err)
+	}
 
-const GVisorRuntime = "runsc"
-
-var installed bool
-var once sync.Once
-
-func IsGvisorInstalled() bool {
-	once.Do(func() {
-		defer func() {
-			if installed {
-				log.Warn().Str("runtime", GVisorRuntime).Msg("Docker Runtime")
-			} else {
-				log.Warn().Str("runtime", "default").Msg("Docker Runtime")
-			}
-		}()
-
-		dockerDaemonPath := "/etc/docker/daemon.json"
-
-		if _, err := os.Stat(dockerDaemonPath); errors.Is(err, os.ErrNotExist) {
-			installed = false
-			return
-		}
-
-		fileBytes, err := os.ReadFile(dockerDaemonPath)
-
-		if err != nil {
-			log.Err(err).Msg("failed to read daemon file but it exists")
-			installed = false
-			return
-		}
-
-		daemon := &dockerDaemonConfig{}
-		_ = json.Unmarshal(fileBytes, &daemon)
-
-		_, ok := daemon.Runtimes[GVisorRuntime]
-
-		installed = ok
-	})
-
-	return installed
+	result, err := dockerClient.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		return system.Info{}, fmt.Errorf("get Docker daemon info: %w", err)
+	}
+	return result.Info, nil
 }

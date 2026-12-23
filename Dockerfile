@@ -1,6 +1,4 @@
-FROM golang:1.21-bullseye
-
-RUN apk add --no-cache git
+FROM golang:1.27.5-trixie
 
 # Set the Current Working Directory inside the container
 WORKDIR /app/loader

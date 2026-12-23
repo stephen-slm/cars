@@ -12,36 +12,34 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/docker/docker/client"
 	"github.com/google/uuid"
+	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"compile-and-run-sandbox/internal/memory"
 )
 
-var manager *ContainerManager
-var manOnce sync.Once
-
-func setup(t *testing.T, ctx context.Context) *ContainerManager {
+func setup(t *testing.T) *ContainerManager {
 	LoadEmbeddedTestFiles()
 
-	manOnce.Do(func() {
-		dockerClient, dockerErr := client.NewClientWithOpts(client.FromEnv)
-		assert.Nil(t, dockerErr, "docker is required")
+	dockerClient, err := client.New(client.FromEnv)
+	require.NoError(t, err, "docker is required")
+	t.Cleanup(func() { assert.NoError(t, dockerClient.Close()) })
 
-		manager = NewSandboxContainerManager(dockerClient, 10)
-		go manager.Start(ctx)
-	})
-
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	manager, err := NewSandboxContainerManager(ctx, dockerClient, 10)
+	require.NoError(t, err)
+	t.Cleanup(manager.Stop)
 	return manager
 }
 
 func TestCompleteBasicExecution(t *testing.T) {
-	manager := setup(t, context.Background())
+	manager := setup(t)
 
 	for languageName, compiler := range Compilers {
 		t.Run(fmt.Sprintf("basic execution check for %s", languageName), func(t *testing.T) {
@@ -51,10 +49,11 @@ func TestCompleteBasicExecution(t *testing.T) {
 			t.Parallel()
 
 			pathingUUID := uuid.New()
+			profile := manager.Profile()
 
 			request := Request{
 				ID:               uuid.New().String(),
-				ExecutionProfile: GetProfileForMachine(),
+				ExecutionProfile: &profile,
 				Path:             filepath.Join(os.TempDir(), "executions", "raw", pathingUUID.String()),
 
 				// template code that is given to the clients are the most basic
@@ -69,12 +68,12 @@ func TestCompleteBasicExecution(t *testing.T) {
 
 			id, complete, err := manager.AddContainer(context.Background(), &request)
 
-			assert.NoError(t, err)
-			assert.NotNil(t, id)
+			require.NoError(t, err)
+			require.NotEmpty(t, id)
 
 			<-complete
 
-			result := manager.getContainer(id).GetResponse()
+			result := manager.GetResponse(context.Background(), id)
 
 			// Verify that it finished and we had no tests.
 			assert.Equal(t, Finished.String(), result.Status.String(),
@@ -95,7 +94,7 @@ func TestCompleteBasicExecution(t *testing.T) {
 }
 
 func TestCompleteMultiFunctionExecution(t *testing.T) {
-	manager := setup(t, context.Background())
+	manager := setup(t)
 
 	for languageName, compiler := range Compilers {
 		t.Run(fmt.Sprintf("multi-functional execution check for %s", languageName), func(t *testing.T) {
@@ -105,10 +104,11 @@ func TestCompleteMultiFunctionExecution(t *testing.T) {
 			t.Parallel()
 
 			pathingUUID := uuid.New()
+			profile := manager.Profile()
 
 			request := Request{
 				ID:               uuid.New().String(),
-				ExecutionProfile: GetProfileForMachine(),
+				ExecutionProfile: &profile,
 				Path:             filepath.Join(os.TempDir(), "executions", "raw", pathingUUID.String()),
 
 				// Pull the source code from a pre-generated list of possible
@@ -123,12 +123,12 @@ func TestCompleteMultiFunctionExecution(t *testing.T) {
 
 			id, complete, err := manager.AddContainer(context.Background(), &request)
 
-			assert.NoError(t, err)
-			assert.NotNil(t, id)
+			require.NoError(t, err)
+			require.NotEmpty(t, id)
 
 			<-complete
 
-			result := manager.getContainer(id).GetResponse()
+			result := manager.GetResponse(context.Background(), id)
 
 			// Verify that it finished and we had no tests.
 			assert.Equal(t, Finished.String(), result.Status.String(),
@@ -150,7 +150,7 @@ func TestCompleteMultiFunctionExecution(t *testing.T) {
 }
 
 func TestCompleteTimeBoundExecution(t *testing.T) {
-	manager := setup(t, context.Background())
+	manager := setup(t)
 
 	for languageName, compiler := range Compilers {
 		t.Run(fmt.Sprintf("time-bound execution check for %s", languageName), func(t *testing.T) {
@@ -185,12 +185,12 @@ func TestCompleteTimeBoundExecution(t *testing.T) {
 
 			id, complete, err := manager.AddContainer(context.Background(), &request)
 
-			assert.NoError(t, err)
-			assert.NotNil(t, id)
+			require.NoError(t, err)
+			require.NotEmpty(t, id)
 
 			<-complete
 
-			result := manager.getContainer(id).GetResponse()
+			result := manager.GetResponse(context.Background(), id)
 
 			// Verify that it finished and we had no tests.
 			assert.Equal(t, TimeLimitExceeded.String(), result.Status.String(),
@@ -206,7 +206,7 @@ func TestCompleteTimeBoundExecution(t *testing.T) {
 }
 
 func TestCompleteMemoryBoundExecution(t *testing.T) {
-	manager := setup(t, context.Background())
+	manager := setup(t)
 
 	for languageName, compiler := range Compilers {
 		t.Run(fmt.Sprintf("memory execution check for %s", languageName), func(t *testing.T) {
@@ -241,12 +241,12 @@ func TestCompleteMemoryBoundExecution(t *testing.T) {
 
 			id, complete, err := manager.AddContainer(context.Background(), &request)
 
-			assert.NoError(t, err)
-			assert.NotNil(t, id)
+			require.NoError(t, err)
+			require.NotEmpty(t, id)
 
 			<-complete
 
-			result := manager.getContainer(id).GetResponse()
+			result := manager.GetResponse(context.Background(), id)
 
 			// Verify that it finished and we had no tests.
 			assert.Equal(t, MemoryConstraintExceeded.String(), result.Status.String(),

@@ -14,3 +14,19 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      workflow-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: "docker"
+    directories: ["/", "/build/dockerfiles"]
+    schedule:
+      interval: "weekly"
+    groups:
+      container-images:
+        patterns: ["*"]

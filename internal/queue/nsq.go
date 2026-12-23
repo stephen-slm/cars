@@ -50,8 +50,14 @@ func (n NsqQueue) SubmitMessageToQueue(data []byte) error {
 }
 
 func (n NsqQueue) Stop() {
-	log.Info().Msg("stopping NSQ consumer")
-	n.consumer.Stop()
+	if n.producer != nil {
+		n.producer.Stop()
+	}
+	if n.consumer != nil {
+		log.Info().Msg("stopping NSQ consumer")
+		n.consumer.Stop()
+		<-n.consumer.StopChan
+	}
 }
 
 func (n NsqQueue) HandleMessage(m *nsq.Message) error {

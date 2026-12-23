@@ -3,11 +3,16 @@ package consumer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 
-	"github.com/pkg/errors"
+	"github.com/google/uuid"
+	"github.com/rs/zerolog/log"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"gorm.io/gorm"
 
 	"compile-and-run-sandbox/internal/files"
@@ -15,12 +20,6 @@ import (
 	"compile-and-run-sandbox/internal/queue"
 	"compile-and-run-sandbox/internal/repository"
 	"compile-and-run-sandbox/internal/sandbox"
-
-	ut "github.com/go-playground/universal-translator"
-	"github.com/go-playground/validator/v10"
-	"github.com/google/uuid"
-	"github.com/rs/zerolog/log"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type Server struct {
@@ -28,22 +27,24 @@ type Server struct {
 
 	FileHandler files.Files
 	Repo        repository.Repository
-	Translator  ut.Translator
-	Validator   *validator.Validate
 	Queue       queue.Queue
 }
 
-func (s Server) GetCompileResultRequest(_ context.Context, in *consumerv1.GetCompileResultRequest) (*consumerv1.GetCompileResultResponse, error) {
+func (s Server) GetCompileResult(_ context.Context, in *consumerv1.GetCompileResultRequest) (*consumerv1.GetCompileResultResponse, error) {
 	parsedIDValue, err := uuid.Parse(in.GetId())
 
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse id value")
+		return nil, status.Error(codes.InvalidArgument, "invalid execution ID")
 	}
 
 	execution, err := s.Repo.GetExecution(parsedIDValue.String())
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, fmt.Errorf("the execution does not exist by the provided id")
+		return nil, status.Error(codes.NotFound, "execution does not exist")
+	}
+	if err != nil {
+		log.Error().Err(err).Msg("failed to load execution")
+		return nil, status.Error(codes.Internal, "failed to load execution")
 	}
 
 	resp := &consumerv1.GetCompileResultResponse{
@@ -57,60 +58,66 @@ func (s Server) GetCompileResultRequest(_ context.Context, in *consumerv1.GetCom
 		OutputError:     "",
 	}
 
-	compiler := sandbox.Compilers[execution.Language]
+	compiler, ok := sandbox.Compilers[execution.Language]
+	if !ok {
+		return nil, status.Error(codes.Internal, "execution has an unknown language")
+	}
 
 	if data, outputErr := s.FileHandler.GetFile(parsedIDValue.String(), compiler.OutputFile); outputErr == nil {
-		log.Debug().Str("data", string(data)).Msg("data")
 		resp.Output = string(data)
 	}
 
 	if data, outputErr := s.FileHandler.GetFile(parsedIDValue.String(), compiler.OutputErrFile); outputErr == nil {
-		log.Debug().Str("data", string(data)).Msg("data")
 		resp.OutputError = string(data)
 	}
 
 	if data, outputErr := s.FileHandler.GetFile(parsedIDValue.String(), compiler.CompilerOutputFile); outputErr == nil {
-		log.Debug().Str("data", string(data)).Msg("data")
 		resp.CompilerOutput = string(data)
 	}
 
 	return resp, nil
 }
 
-func (s Server) CreateCompileRequest(_ context.Context, direct *consumerv1.CreateCompileRequest) (*consumerv1.CreateCompileResponse, error) {
-	compiler := sandbox.Compilers[direct.Language]
-	requestID := uuid.NewString()
-
-	_ = s.FileHandler.WriteFile(&files.File{
-		ID:   requestID,
-		Name: compiler.SourceFile,
-		Data: []byte(direct.Source),
-	})
-
-	bytes, _ := json.Marshal(queue.CompileMessage{
-		ID:                 requestID,
-		Language:           direct.Language,
-		StdinData:          direct.StandardInData,
-		ExpectedStdoutData: direct.ExpectedStandardOutData,
-	})
-
-	err := s.Queue.SubmitMessageToQueue(bytes)
-
-	if err != nil {
-		log.Error().Err(err)
-		return nil, fmt.Errorf("failed to execute compile request")
+func (s Server) CreateCompile(_ context.Context, req *consumerv1.CreateCompileRequest) (*consumerv1.CreateCompileResponse, error) {
+	language := req.GetLanguage()
+	compiler, ok := sandbox.Compilers[language]
+	if !ok {
+		return nil, status.Error(codes.InvalidArgument, "unknown language")
 	}
 
-	dbErr := s.Repo.InsertExecution(&repository.Execution{
+	requestID := uuid.NewString()
+	if err := s.FileHandler.WriteFile(&files.File{
+		ID:   requestID,
+		Name: compiler.SourceFile,
+		Data: []byte(req.GetSource()),
+	}); err != nil {
+		log.Error().Err(err).Msg("failed to store source")
+		return nil, status.Error(codes.Internal, "failed to store source")
+	}
+
+	data, err := json.Marshal(queue.CompileMessage{
+		ID:                 requestID,
+		Language:           language,
+		StdinData:          req.GetStandardInData(),
+		ExpectedStdoutData: req.GetExpectedStandardOutData(),
+	})
+	if err != nil {
+		return nil, status.Error(codes.Internal, "failed to encode compile request")
+	}
+
+	if err := s.Repo.InsertExecution(&repository.Execution{
 		ID:         requestID,
-		Language:   direct.Language,
+		Language:   language,
 		Status:     sandbox.NotRan.String(),
 		TestStatus: sandbox.TestNotRan.String(),
-	})
+	}); err != nil {
+		log.Error().Err(err).Msg("failed to create execution record")
+		return nil, status.Error(codes.Internal, "failed to create execution record")
+	}
 
-	if dbErr != nil {
-		log.Error().Err(dbErr).Msg("failed to create execution record")
-		return nil, fmt.Errorf("failed to create execution record")
+	if err := s.Queue.SubmitMessageToQueue(data); err != nil {
+		log.Error().Err(err).Msg("failed to enqueue compile request")
+		return nil, status.Error(codes.Unavailable, "failed to enqueue compile request")
 	}
 
 	return &consumerv1.CreateCompileResponse{
@@ -151,7 +158,7 @@ func (s Server) GetTemplate(_ context.Context, in *consumerv1.GetTemplateRequest
 		}, nil
 	}
 
-	return nil, fmt.Errorf("template for langauge `%s` does not exist", in.Language)
+	return nil, status.Errorf(codes.NotFound, "template for language %q does not exist", in.GetLanguage())
 }
 
 func (s Server) Ping(_ context.Context, _ *emptypb.Empty) (*consumerv1.PingResponse, error) {

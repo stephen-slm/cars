@@ -20,9 +20,9 @@ Cars is an **Compile And Run Sandbox**.
 
 Cars is a Sandbox environment which allows the execution of untrusted code in a fixed time frame, fixed memory
 allocation
-based on a selected programming language with the ability to provide expected output for user input testing. The facing
-API allows posting untrusted code with some additional requirements into the queue. The loader(s) will run the
-untrusted code inside a container with https://gvisor.dev/, tracking execution properties and verifying output.
+based on a selected programming language with optional expected output. The gRPC API queues submissions;
+the loader executes them in Docker and records the result. Staging and production require the
+[gVisor](https://gvisor.dev/) runtime on the Docker daemon.
 
 ## Documentation
 
@@ -43,20 +43,22 @@ untrusted code inside a container with https://gvisor.dev/, tracking execution p
 
 | Language | Version      | Url                          | Time | Memory |
 |----------|--------------|------------------------------|------|--------|
-| C        | GCC 12.3.x   | https://gcc.gnu.org          | ✅️   | ✅️     |
-| C++      | GCC 12.3.x   | https://gcc.gnu.org          | ✅️   | ✅️     |
-| C#       | .NET 8.0     | https://dotnet.microsoft.com | ✅️   | ✅️ ️    |
-| F#       | .NET 8.0     | https://dotnet.microsoft.com | ✅️   | ✅️     |
-| Java     | OpenJDK 21.0 | https://openjdk.java.net     | ✅️   | ✅️     |
-| Kotlin   | 1.9.21       | https://kotlinlang.org/      | ✅️   | ✅️     |
-| Scala    | 3.1.2        | https://www.scala-lang.org/  | ✅️   | ✅️     |
-| NodeJs   | 20.x.x       | https://nodejs.org           | ✅️   | ✅️     |
-| Python2  | 2.7.x        | https://pypy.org             | ✅️   | ✅️     |
-| Python3  | 3.10.x       | https://pypy.org             | ✅️   | ✅️     |
-| Go       | 1.21.x       | https://go.dev               | ✅️   | ✅️     |
-| Ruby     | 3.2.x        | https://ruby-lang.org        | ✅️   | ✅️     |
-| Rust     | 1.74.x       | https://rust-lang.org        | ✅️   | ✅️     |
-| PHP      | 8.2.x        | https://www.php.net/         | ✅️   | ✅️     |
+| C        | GCC 16.2.0   | https://gcc.gnu.org          | ✅️   | ✅️     |
+| C++      | GCC 16.2.0   | https://gcc.gnu.org          | ✅️   | ✅️     |
+| C#       | .NET 11.0    | https://dotnet.microsoft.com | ✅️   | ✅️     |
+| F#       | .NET 11.0    | https://dotnet.microsoft.com | ✅️   | ✅️     |
+| Java     | OpenJDK 27   | https://adoptium.net         | ✅️   | ✅️     |
+| Kotlin   | 2.5.0        | https://kotlinlang.org/      | ✅️   | ✅️     |
+| Scala    | 3.10.1       | https://www.scala-lang.org/  | ✅️   | ✅️     |
+| Node.js  | 26.15.1      | https://nodejs.org           | ✅️   | ✅️     |
+| Python 2 | 2.7 (legacy) | https://pypy.org             | ✅️   | ✅️     |
+| Python 3 | 3.11         | https://pypy.org             | ✅️   | ✅️     |
+| Go       | 1.27.5       | https://go.dev               | ✅️   | ✅️     |
+| Ruby     | 4.0.10       | https://ruby-lang.org        | ✅️   | ✅️     |
+| Rust     | 1.100.1      | https://rust-lang.org        | ✅️   | ✅️     |
+| PHP      | 8.6.1        | https://www.php.net/         | ✅️   | ✅️     |
+
+Python 2 is retained for compatibility. Its interpreter and base OS no longer receive security updates.
 
 ## gVisor (https://gvisor.dev/)
 
@@ -64,10 +66,7 @@ gVisor is an application kernel, written in Go, that implements a substantial po
 interface. It provides an additional layer of isolation between running applications and the host operating system.
 
 
-[license-badge]: https://img.shields.io/github/license/stephensli/Cars?style=flat-square
-
-[go-version-badge]: https://img.shields.io/github/go-mod/go-version/stephensli/Cars?style=flat-square
-
-[build-badge]: https://img.shields.io/github/workflow/status/stephensli/cars/Go?style=flat-square
-
-[release-version-badge]: https://img.shields.io/github/v/release/stephensli/Cars?style=flat-square
+[license-badge]: https://img.shields.io/github/license/stephen-slm/cars?style=flat-square
+[go-version-badge]: https://img.shields.io/github/go-mod/go-version/stephen-slm/cars?style=flat-square
+[build-badge]: https://img.shields.io/github/actions/workflow/status/stephen-slm/cars/go.yml?branch=main&style=flat-square
+[release-version-badge]: https://img.shields.io/github/v/release/stephen-slm/cars?style=flat-square

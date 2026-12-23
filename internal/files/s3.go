@@ -2,45 +2,50 @@ package files
 
 import (
 	"bytes"
-	"path/filepath"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"path"
 	"sync"
+	"time"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/awserr"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
-	"github.com/pkg/errors"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
+
+type s3Client interface {
+	PutObject(context.Context, *s3.PutObjectInput, ...func(*s3.Options)) (*s3.PutObjectOutput, error)
+	GetObject(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error)
+}
 
 type S3Files struct {
 	config *S3Config
-	s3     *s3.S3
+	s3     s3Client
 }
 
 func newS3Files(s3Config *S3Config) (S3Files, error) {
-	s3Files := S3Files{config: s3Config}
-
-	sess, err := session.NewSessionWithOptions(session.Options{
-		SharedConfigState: session.SharedConfigEnable,
-	})
-
+	cfg, err := config.LoadDefaultConfig(context.Background())
 	if err != nil {
-		return s3Files, err
+		return S3Files{}, fmt.Errorf("load AWS configuration for S3: %w", err)
 	}
 
-	s3Files.s3 = s3.New(sess)
-	return s3Files, nil
+	return S3Files{config: s3Config, s3: s3.NewFromConfig(cfg)}, nil
 }
 
 func (s S3Files) WriteFile(file *File) error {
-	_, writeFileErr := s.s3.PutObject(&s3.PutObjectInput{
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	_, err := s.s3.PutObject(ctx, &s3.PutObjectInput{
 		Body:   bytes.NewReader(file.Data),
 		Bucket: aws.String(s.config.BucketName),
-		Key:    aws.String(filepath.Join(file.ID, file.Name)),
+		Key:    aws.String(path.Join(file.ID, file.Name)),
 	})
-
-	if writeFileErr != nil {
-		return errors.Wrapf(writeFileErr, "failed to create %s file", file.Name)
+	if err != nil {
+		return fmt.Errorf("failed to create %s file: %w", file.Name, err)
 	}
 
 	return nil
@@ -75,22 +80,27 @@ func (s S3Files) WriteFiles(files ...*File) []error {
 }
 
 func (s S3Files) GetFile(id string, name string) ([]byte, error) {
-	output, err := s.s3.GetObject(&s3.GetObjectInput{
-		Bucket: aws.String(s.config.BucketName),
-		Key:    aws.String(filepath.Join(id, name)),
-	})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 
+	output, err := s.s3.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.config.BucketName),
+		Key:    aws.String(path.Join(id, name)),
+	})
 	if err != nil {
-		// nolint:errorlint // aws does not expose the error type
-		if awsErr, ok := err.(awserr.Error); ok && awsErr.Code() == s3.ErrCodeNoSuchKey {
-			return nil, errors.Wrapf(err, "cannot locate file %s", name)
+		var notFound *types.NoSuchKey
+		if errors.As(err, &notFound) {
+			return nil, fmt.Errorf("cannot locate file %s: %w", name, err)
 		}
 
-		return nil, errors.Wrapf(err, "failed to get the local file %s by id %s", name, id)
+		return nil, fmt.Errorf("failed to get S3 file %s by id %s: %w", name, id, err)
+	}
+	defer func() { _ = output.Body.Close() }()
+
+	data, err := io.ReadAll(output.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read S3 file %s by id %s: %w", name, id, err)
 	}
 
-	buffer := new(bytes.Buffer)
-	_, err = buffer.ReadFrom(output.Body)
-
-	return buffer.Bytes(), err
+	return data, nil
 }

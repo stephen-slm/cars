@@ -1,4 +1,4 @@
-FROM golang:1.21-bullseye as BUILDER
+FROM golang:1.27.5-trixie AS BUILDER
 
 WORKDIR /app
 
@@ -8,31 +8,27 @@ RUN go mod download
 
 COPY . .
 
-RUN go build -o /runner ./cmd/services/cars-runner/main.go
+RUN CGO_ENABLED=0 go build -o /runner ./cmd/services/cars-runner
 
-FROM openjdk:21-bullseye
+FROM eclipse-temurin:27-jdk-resolute
 
-ARG SCALA_VERSION="3.3.1"
-ARG KOTLIN_VERSION="1.9.21"
+ARG SCALA_VERSION=3.10.1
+ARG KOTLIN_VERSION=2.5.0
+ARG TARGETARCH
 
-# Installing basic packages
 RUN apt-get update && \
-	apt-get install -y zip unzip curl coreutils && \
-	rm -rf /var/lib/apt/lists/* && \
-	rm -rf /tmp/*
-
-# Downloading SDKMAN!
-RUN curl -s "https://get.sdkman.io" | bash
-
-# Installing Java and Maven, removing some unnecessary SDKMAN files
-RUN bash -c "source $HOME/.sdkman/bin/sdkman-init.sh && \
-    yes | sdk install scala $SCALA_VERSION && \
-    yes | sdk install kotlin $KOTLIN_VERSION && \
-    rm -rf $HOME/.sdkman/archives/* && \
-    rm -rf $HOME/.sdkman/tmp/* && \
-    ln -s /root/.sdkman/candidates/scala/current/bin/scala /scala && \
-    ln -s /root/.sdkman/candidates/scala/current/bin/scalac /scalac && \
-    ln -s /root/.sdkman/candidates/kotlin/current/bin/kotlin /kotlin && \
-    ln -s /root/.sdkman/candidates/kotlin/current/bin/kotlinc /kotlinc"
+    apt-get install -y --no-install-recommends curl unzip && \
+    rm -rf /var/lib/apt/lists/* && \
+    case "$TARGETARCH" in amd64) scala_arch=x86_64 ;; arm64) scala_arch=aarch64 ;; *) exit 1 ;; esac && \
+    curl -fsSLo /tmp/scala.tar.gz "https://github.com/scala/scala3/releases/download/${SCALA_VERSION}/scala3-${SCALA_VERSION}-${scala_arch}-pc-linux.tar.gz" && \
+    curl -fsSLo /tmp/kotlin.zip "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip" && \
+    mkdir -p /opt/scala && tar -xzf /tmp/scala.tar.gz -C /opt/scala --strip-components=1 && \
+    unzip -q /tmp/kotlin.zip -d /opt && \
+    mkdir /opt/scala/runtime && \
+    ln -s /opt/scala/maven2/org/scala-lang/scala-library/"${SCALA_VERSION}"/*.jar /opt/scala/runtime/ && \
+    ln -s /opt/scala/maven2/org/scala-lang/scala3-library_3/"${SCALA_VERSION}"/*.jar /opt/scala/runtime/ && \
+    ln -s /opt/scala/bin/scalac /scalac && \
+    ln -s /opt/kotlinc/bin/kotlinc /kotlinc && \
+    rm /tmp/scala.tar.gz /tmp/kotlin.zip
 
 COPY --from=BUILDER /runner /runner

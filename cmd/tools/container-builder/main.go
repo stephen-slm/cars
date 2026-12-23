@@ -1,14 +1,13 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
-
-	"github.com/namsral/flag"
 
 	"compile-and-run-sandbox/internal/sandbox"
 )
@@ -29,8 +28,8 @@ func main() {
 		verbose    bool
 	)
 
-	flag.StringVar(&filterName, "clang", "", "")
-	flag.BoolVar(&verbose, "v", false, "")
+	flag.StringVar(&filterName, "clang", os.Getenv("CLANG"), "build only the image for this language code")
+	flag.BoolVar(&verbose, "v", false, "show Docker build output")
 
 	flag.Parse()
 
@@ -48,11 +47,11 @@ func main() {
 	completed := map[string]bool{}
 
 	for _, c := range sandbox.Compilers {
-		if _, ok := completed[c.VirtualMachineName]; ok {
+		if completed[c.VirtualMachineName] {
 			continue
 		}
-
 		runDockerCommand(c, verbose)
+		completed[c.VirtualMachineName] = true
 	}
 }
 

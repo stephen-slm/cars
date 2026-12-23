@@ -6,12 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"html/template"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
+	"text/template"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -82,8 +82,6 @@ func compileProject(ctx context.Context, params *sandbox.ExecutionParameters) (c
 			return
 		}
 
-		log.Info().Str("command", commandString).Msg("test")
-
 		command := strings.Split(commandString, " ")
 		cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 
@@ -102,7 +100,10 @@ func compileProject(ctx context.Context, params *sandbox.ExecutionParameters) (c
 			return
 		}
 
-		err = cmdErr
+		if cmdErr != nil {
+			err = cmdErr
+			return
+		}
 	}
 
 	return
@@ -115,7 +116,7 @@ type RunExecution struct {
 	memoryConsumption memory.Memory
 }
 
-func runProject(ctx context.Context, params *sandbox.ExecutionParameters) (*RunExecution, error) {
+func runProject(ctx context.Context, params *sandbox.ExecutionParameters, dir string) (*RunExecution, error) {
 	log.Info().Str("id", params.ID).Msg("run start")
 
 	// this has to be defined here since we always want this total time
@@ -126,7 +127,9 @@ func runProject(ctx context.Context, params *sandbox.ExecutionParameters) (*RunE
 	}
 
 	defer func() {
-		resp.runtimeNano = time.Since(timeAtExecution).Nanoseconds()
+		if !timeAtExecution.IsZero() {
+			resp.runtimeNano = time.Since(timeAtExecution).Nanoseconds()
+		}
 
 		log.Info().Str("id", params.ID).
 			Int64("runtime-duration-nano", resp.runtimeNano).
@@ -139,19 +142,30 @@ func runProject(ctx context.Context, params *sandbox.ExecutionParameters) (*RunE
 	// Create the command with our context
 	parsedCommand, err := parseTemplateString(params.Run, params)
 	if err != nil {
-		return nil, err
+		return &resp, err
 	}
 
 	command := strings.Split(parsedCommand, " ")
 
-	inputFile, _ := os.Open(fmt.Sprintf("/input/%s", params.StandardInput))
-	defer inputFile.Close()
+	inputFile, err := os.Open(filepath.Join(dir, params.StandardInput))
+	if err != nil {
+		return &resp, err
+	}
+	defer func() { _ = inputFile.Close() }()
 
-	outputFile, _ := os.Create("/input/run-standard-output")
-	outputErrFile, _ := os.Create("/input/run-error-output")
+	outputFile, err := os.OpenFile(filepath.Join(dir, "run-standard-output"), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return &resp, err
+	}
+	defer func() { _ = outputFile.Close() }()
+	outputErrFile, err := os.OpenFile(filepath.Join(dir, "run-error-output"), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return &resp, err
+	}
+	defer func() { _ = outputErrFile.Close() }()
 
 	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
-
+	cmd.Dir = dir
 	cmd.Stdin = inputFile
 	cmd.Stdout = outputFile
 	cmd.Stderr = outputErrFile
@@ -167,9 +181,10 @@ func runProject(ctx context.Context, params *sandbox.ExecutionParameters) (*RunE
 		return &resp, cmdErr
 	}
 
+	var waitErr error
 	go func() {
 		defer close(pidDone)
-		_ = cmd.Wait()
+		waitErr = cmd.Wait()
 	}()
 
 	pidStats := pid.StreamPid(pidDone, cmd.Process.Pid)
@@ -198,11 +213,13 @@ func runProject(ctx context.Context, params *sandbox.ExecutionParameters) (*RunE
 					Msg("state-metrics")
 
 				_ = cmd.Process.Kill()
+				<-pidDone
 				return &resp, memory.LimitExceeded
 			}
 		}
 	}
 
+	<-pidDone
 	finalProcessMaxMemory := memory.Byte
 	if systemUsage, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage); ok {
 		finalProcessMaxMemory = memory.Memory(systemUsage.Maxrss * 1024)
@@ -226,14 +243,12 @@ func runProject(ctx context.Context, params *sandbox.ExecutionParameters) (*RunE
 		return &resp, memory.LimitExceeded
 	}
 
-	// close the file after writing to allow full reading from the start
-	// current implementation does not allow writing and then reading from the
-	// start
-	outputFile.Close()
-	outputErrFile.Close()
-
-	outputFile, _ = os.Open("/input/run-standard-output")
-	outputErrFile, _ = os.Open("/input/run-error-output")
+	if _, err := outputFile.Seek(0, 0); err != nil {
+		return &resp, err
+	}
+	if _, err := outputErrFile.Seek(0, 0); err != nil {
+		return &resp, err
+	}
 
 	// only take the first 1k from both the error output and the standard output
 	// this is by design to stop the chance of people abusing the system and
@@ -269,11 +284,6 @@ func runProject(ctx context.Context, params *sandbox.ExecutionParameters) (*RunE
 		}
 	}
 
-	log.Debug().
-		Strs("outlines", outputLines).
-		Strs("errLines", outputErrLines).
-		Msg("output")
-
 	resp.standardOutput = outputLines
 	resp.errorOutput = outputErrLines
 
@@ -284,14 +294,10 @@ func runProject(ctx context.Context, params *sandbox.ExecutionParameters) (*RunE
 		return &resp, ctx.Err()
 	}
 
-	return &resp, cmdErr
+	return &resp, waitErr
 }
 
 func main() {
-	if _, err := os.Stat("/input/runner.json"); errors.Is(err, os.ErrNotExist) {
-		log.Fatal().Err(err).Msg("runner.json configuration file does not exist and container cannot be executed.")
-	}
-
 	fileBytes, runnerFileErr := os.ReadFile("/input/runner.json")
 
 	if runnerFileErr != nil {
@@ -299,16 +305,15 @@ func main() {
 	}
 
 	var params sandbox.ExecutionParameters
-	_ = json.Unmarshal(fileBytes, &params)
+	if err := json.Unmarshal(fileBytes, &params); err != nil {
+		log.Fatal().Err(err).Msg("invalid runner.json configuration")
+	}
 
-	log.Info().
-		Interface("request", &params).
-		Msg("executing incoming request")
+	log.Info().Str("id", params.ID).Msg("executing incoming request")
 
 	responseCode := sandbox.Finished
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	ctx := context.Background()
 
 	var runExecution = &RunExecution{}
 	var compilerOutput []string
@@ -321,12 +326,15 @@ func main() {
 
 	if compileErr != nil {
 		log.Error().Err(compileErr).Msg("error occurred when executing compile")
-		responseCode = determineExecutionError(runtimeErr)
+		responseCode = sandbox.CompilationFailed
+		if errors.Is(compileErr, context.DeadlineExceeded) {
+			responseCode = sandbox.TimeLimitExceeded
+		}
 	}
 
 	// output file for the actual execution
 	if responseCode == sandbox.Finished {
-		runExecution, runtimeErr = runProject(ctx, &params)
+		runExecution, runtimeErr = runProject(ctx, &params, "/input")
 
 		if runtimeErr != nil {
 			log.Error().Err(runtimeErr).Msg("error occurred when running code")
@@ -344,8 +352,11 @@ func main() {
 		Status:             responseCode,
 	}
 
-	log.Debug().Interface("response", &executionResponse).Msg("response")
-	resp, _ := json.MarshalIndent(executionResponse, "", "\t")
-
-	_ = os.WriteFile(fmt.Sprintf("/input/%s", "runner-out.json"), resp, os.ModePerm)
+	resp, err := json.Marshal(executionResponse)
+	if err != nil {
+		log.Fatal().Err(err).Msg("failed to encode execution response")
+	}
+	if err := os.WriteFile("/input/runner-out.json", resp, 0o644); err != nil {
+		log.Fatal().Err(err).Msg("failed to write execution response")
+	}
 }

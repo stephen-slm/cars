@@ -1,18 +1,16 @@
-version: v1
+version: v2
 plugins:
-  - name: go
+  - local: protoc-gen-go
     out: internal/gen/pb
     opt: paths=source_relative
-  - name: go-grpc
+  - local: protoc-gen-go-grpc
     out: internal/gen/pb
-    opt:
-      - paths=source_relative
-      - require_unimplemented_servers=false
-  - name: validate
+    opt: paths=source_relative
+  - local: protoc-gen-validate
     out: internal/gen/pb
     opt:
       - paths=source_relative
       - lang=go
-  - name: doc
+  - local: protoc-gen-doc
     out: docs
     opt: markdown,ENDPOINTS.md

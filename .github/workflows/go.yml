@@ -2,50 +2,70 @@ name: Go
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
   pull_request:
-    branches: [ "main" ]
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Set up Go
-        uses: actions/setup-go@v3
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
         with:
-          go-version: 1.21
-
-      - name: Test
-        run: make test
+          go-version-file: go.mod
+      - run: make test
 
   lint:
     runs-on: ubuntu-latest
-
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Set up Go
-        uses: actions/setup-go@v3
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
         with:
-          go-version: 1.21
-
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v3
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v10.0.0
         with:
-          version: latest
+          version-file: .golangci-lint-version
+          args: --config ./build/.golangci.yml
+      - run: make lint-proto
 
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Set up Go
-        uses: actions/setup-go@v3
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
         with:
-          go-version: 1.18
+          go-version-file: go.mod
+      - run: make build
 
-      - name: Build
-        run: make build
-
+  language-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: c, languages: 'c|cpp' }
+          - { image: csharp, languages: 'csharp|fsharp' }
+          - { image: go, languages: 'go' }
+          - { image: java, languages: 'java|kotlin|scala' }
+          - { image: node, languages: 'node' }
+          - { image: php, languages: 'php' }
+          - { image: python, languages: 'python' }
+          - { image: python2, languages: 'python2' }
+          - { image: ruby, languages: 'ruby' }
+          - { image: rust, languages: 'rust' }
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: make build-languages/verbose
+        env:
+          CLANG: ${{ matrix.image }}
+      - run: go test -tags e2e ./internal/sandbox -run "^TestCompleteBasicExecution$/^basic_execution_check_for_(${LANGUAGES})$" -timeout 2m
+        env:
+          LANGUAGES: ${{ matrix.languages }}

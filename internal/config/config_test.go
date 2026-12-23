@@ -1,7 +1,6 @@
 package config
 
 import (
-	"os"
 	"sync"
 	"testing"
 )
@@ -35,13 +34,11 @@ func TestGetCurrentEnvironment(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			defer func() {
-				os.Unsetenv("environment")
+			t.Setenv("environment", tt.environmentFlag)
+			t.Cleanup(func() {
+				envOnce = sync.Once{}
 				currentEnvironment = ""
-			}()
-
-			envOnce = sync.Once{}
-			_ = os.Setenv("environment", tt.environmentFlag)
+			})
 
 			if got := GetCurrentEnvironment(); got != tt.want {
 				t.Errorf("GetCurrentEnvironment() = %v, want %v", got, tt.want)

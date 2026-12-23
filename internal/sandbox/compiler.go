@@ -220,7 +220,7 @@ var Compilers = map[string]*LanguageCompiler{
 		Dockerfile: "openjdk",
 		Compiler:   "openjdk",
 		Language:   "Scala",
-		runSteps:   "/scala -J-Xmx2048m -cp . Solution",
+		runSteps:   "java -Xmx2048m -cp .:/opt/scala/runtime/* Solution",
 		compileSteps: []string{
 			"/scalac /input/Solution.scala",
 		},

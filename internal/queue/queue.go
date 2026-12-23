@@ -3,12 +3,13 @@ package queue
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
 
 	"compile-and-run-sandbox/internal/files"
@@ -87,7 +88,7 @@ func handleNewCompileRequest(data []byte, manager *sandbox.ContainerManager, rep
 	var compileMsg CompileMessage
 
 	if err := json.Unmarshal(data, &compileMsg); err != nil {
-		return errors.Wrap(err, "failed to parse compile request")
+		return fmt.Errorf("failed to parse compile request: %w", err)
 	}
 
 	log.Info().
@@ -95,15 +96,20 @@ func handleNewCompileRequest(data []byte, manager *sandbox.ContainerManager, rep
 		Str("language", compileMsg.Language).
 		Msg("handling new compile request")
 
-	compiler := sandbox.Compilers[compileMsg.Language]
+	compiler, ok := sandbox.Compilers[compileMsg.Language]
+	if !ok {
+		return fmt.Errorf("unknown compile language %q", compileMsg.Language)
+	}
 
-	sourceCode, _ := fileHandler.GetFile(compileMsg.ID, compiler.SourceFile)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second*10)
-	defer cancel()
+	sourceCode, err := fileHandler.GetFile(compileMsg.ID, compiler.SourceFile)
+	if err != nil {
+		return fmt.Errorf("failed to load source code: %w", err)
+	}
 
+	profile := manager.Profile()
 	sandboxRequest := sandbox.Request{
 		ID:               compileMsg.ID,
-		ExecutionProfile: sandbox.GetProfileForMachine(),
+		ExecutionProfile: &profile,
 		Path:             filepath.Join(os.TempDir(), "executions", "raw", compileMsg.ID),
 		SourceCode:       string(sourceCode),
 		Compiler:         compiler,
@@ -118,35 +124,44 @@ func handleNewCompileRequest(data []byte, manager *sandbox.ContainerManager, rep
 		}
 	}
 
-	_ = repo.UpdateExecutionStatus(compileMsg.ID, sandbox.Created.String())
-	containerID, complete, err := manager.AddContainer(ctx, &sandboxRequest)
-
-	if err != nil {
-		_ = repo.UpdateExecutionStatus(compileMsg.ID, sandbox.NonDeterministicError.String())
-		return errors.Wrap(err, "failed to add container to Manager")
+	if err := repo.UpdateExecutionStatus(compileMsg.ID, sandbox.Created.String()); err != nil {
+		return fmt.Errorf("failed to mark execution created: %w", err)
 	}
 
-	_ = repo.UpdateExecutionStatus(compileMsg.ID, sandbox.Running.String())
+	startCtx, cancelStart := context.WithTimeout(context.Background(), 10*time.Second)
+	containerID, complete, err := manager.AddContainer(startCtx, &sandboxRequest)
+	cancelStart()
+	if err != nil {
+		return fmt.Errorf("failed to start container: %w", err)
+	}
 
-	// this needs a timeout otherwise It's going to continue until the container
-	// has run too long. It's probably something that should happen inside the
-	// manager to close this after failure but for now lets just timeout after
-	// a selective amount of time.
+	finished := false
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := manager.RemoveContainer(ctx, containerID, !finished); err != nil {
+			log.Error().Err(err).Str("id", containerID).Msg("failed to remove execution container")
+		}
+	}()
+
+	if err := repo.UpdateExecutionStatus(compileMsg.ID, sandbox.Running.String()); err != nil {
+		return fmt.Errorf("failed to mark execution running: %w", err)
+	}
+
+	// Allow for the runner's independent compile and code deadlines plus container
+	// startup and exit overhead.
 	maxTimeout := sandboxRequest.ExecutionProfile.CodeTimeout +
-		sandboxRequest.ExecutionProfile.CompileTimeout
+		sandboxRequest.ExecutionProfile.CompileTimeout + 5*time.Second
 
 	select {
 	case <-complete:
+		finished = true
 	case <-time.After(maxTimeout):
-		log.Error().
-			Str("id", containerID).
-			Dur("duration", maxTimeout).
-			Msg("entire container execution timeout")
-
-		return nil
+		log.Error().Str("id", containerID).Dur("duration", maxTimeout).Msg("container execution timed out")
+		return repo.UpdateExecutionStatus(compileMsg.ID, sandbox.NonDeterministicError.String())
 	}
 
-	resp := manager.GetResponse(ctx, containerID)
+	resp := manager.GetResponse(context.Background(), containerID)
 
 	uploadFiles := []*files.File{{
 		ID:   sandboxRequest.ID,
@@ -166,17 +181,23 @@ func handleNewCompileRequest(data []byte, manager *sandbox.ContainerManager, rep
 		})
 	}
 
-	_ = fileHandler.WriteFiles(uploadFiles...)
+	if err := errors.Join(fileHandler.WriteFiles(uploadFiles...)...); err != nil {
+		return fmt.Errorf("failed to store execution output: %w", err)
+	}
 
-	_ = manager.RemoveContainer(context.Background(), containerID, false)
-
-	_, _ = repo.UpdateExecution(compileMsg.ID, &repository.Execution{
+	updated, err := repo.UpdateExecution(compileMsg.ID, &repository.Execution{
 		Status:          resp.Status.String(),
 		TestStatus:      resp.TestStatus.String(),
 		CompileMs:       resp.CompileTime.Milliseconds(),
 		RuntimeMs:       resp.Runtime.Milliseconds(),
 		RuntimeMemoryMb: resp.RuntimeMemory.Megabytes(),
 	})
+	if err != nil {
+		return fmt.Errorf("failed to save execution result: %w", err)
+	}
+	if !updated {
+		return errors.New("execution disappeared before result could be saved")
+	}
 
 	return nil
 }

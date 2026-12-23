@@ -1,100 +1,115 @@
 package queue
 
 import (
+	"context"
+	"fmt"
 	"sync"
+	"time"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/sqs"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/rs/zerolog/log"
-
-	"github.com/aws/aws-sdk-go/aws/session"
 )
 
-type SqsQueue struct {
-	config *SqsConfig
-
-	sqsQueue *sqs.SQS
-
-	stopFlag bool
+type sqsClient interface {
+	ReceiveMessage(context.Context, *sqs.ReceiveMessageInput, ...func(*sqs.Options)) (*sqs.ReceiveMessageOutput, error)
+	SendMessage(context.Context, *sqs.SendMessageInput, ...func(*sqs.Options)) (*sqs.SendMessageOutput, error)
+	DeleteMessage(context.Context, *sqs.DeleteMessageInput, ...func(*sqs.Options)) (*sqs.DeleteMessageOutput, error)
 }
 
-func newSqsQueue(config *SqsConfig) (SqsQueue, error) {
-	queue := SqsQueue{config: config}
+type SqsQueue struct {
+	config   *SqsConfig
+	sqsQueue sqsClient
+	cancel   context.CancelFunc
+	done     <-chan struct{}
+}
 
-	sess, err := session.NewSessionWithOptions(session.Options{
-		SharedConfigState: session.SharedConfigEnable,
-	})
-
-	if err != nil {
-		return queue, err
+func newSqsQueue(sqsConfig *SqsConfig) (SqsQueue, error) {
+	if sqsConfig.Consumer {
+		if sqsConfig.MaxInFlight < 0 {
+			return SqsQueue{}, fmt.Errorf("SQS max in flight must be nonnegative: %d", sqsConfig.MaxInFlight)
+		}
+		if sqsConfig.WaitTimeSeconds < 0 || sqsConfig.WaitTimeSeconds > 20 {
+			return SqsQueue{}, fmt.Errorf("SQS wait time must be between 0 and 20 seconds: %d", sqsConfig.WaitTimeSeconds)
+		}
 	}
 
-	queue.sqsQueue = sqs.New(sess)
+	cfg, err := config.LoadDefaultConfig(context.Background())
+	if err != nil {
+		return SqsQueue{}, fmt.Errorf("load AWS configuration for SQS: %w", err)
+	}
 
-	// if we are a consumer lets go and start polling for messages
-	// this will be in its own go routine which will have a
-	// stop flag for each iteration to check.
-	if queue.config.Consumer {
-		go queue.startPollingMessages()
+	queue := SqsQueue{config: sqsConfig, sqsQueue: sqs.NewFromConfig(cfg)}
+	if sqsConfig.Consumer {
+		queue.startConsumer(queue.HandleIncomingRequest)
 	}
 
 	return queue, nil
 }
 
-func (s SqsQueue) startPollingMessages() {
-	for {
-		// if we are being told to stop, lets go and break out and
-		// exist the entire go routine.
-		if s.stopFlag {
-			break
-		}
+func (s *SqsQueue) startConsumer(handle func([]byte) error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	s.cancel = cancel
+	s.done = done
 
-		output, err := s.sqsQueue.ReceiveMessage(&sqs.ReceiveMessageInput{
-			QueueUrl:            aws.String(s.config.QueueURL),
-			MaxNumberOfMessages: aws.Int64(int64(s.config.MaxInFlight)),
-			WaitTimeSeconds:     aws.Int64(int64(s.config.WaitTimeSeconds)),
-		})
+	go func() {
+		defer close(done)
+		s.pollMessages(ctx, handle)
+	}()
+}
 
-		if err != nil {
-			log.Error().Err(err).Msg("failed to gather SQS messages")
-		}
-
-		wg := sync.WaitGroup{}
-
-		for _, message := range output.Messages {
-			if *message.Body == "" {
-				continue
-			}
-
-			wg.Add(1)
-
-			go func(m *sqs.Message) {
-				defer func() {
-					if _, deleteErr := s.sqsQueue.DeleteMessage(&sqs.DeleteMessageInput{
-						QueueUrl:      aws.String(s.config.QueueURL),
-						ReceiptHandle: m.ReceiptHandle,
-					}); deleteErr != nil {
-						log.Err(deleteErr).Str("id", *m.MessageId).
-							Msg("failed to handle incoming compile request")
-					}
-
-					wg.Done()
-				}()
-
-				// I don't want to use channels in this situation as this will become
-				// my blocker. I only want this amount of messages in flight, if I pick
-				// up channels then they will not block until completion.
-
-				if handleErr := s.HandleIncomingRequest([]byte(*m.Body)); handleErr != nil {
-					log.Err(handleErr).Str("id", *m.MessageId).
-						Msg("failed to handle incoming compile request")
-				}
-			}(message)
-		}
-
-		wg.Wait()
+func (s SqsQueue) pollMessages(ctx context.Context, handle func([]byte) error) {
+	input := &sqs.ReceiveMessageInput{
+		QueueUrl:            aws.String(s.config.QueueURL),
+		MaxNumberOfMessages: int32(min(s.config.MaxInFlight, 10)),
+		WaitTimeSeconds:     int32(s.config.WaitTimeSeconds),
 	}
 
+	for ctx.Err() == nil {
+		output, err := s.sqsQueue.ReceiveMessage(ctx, input)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+
+			log.Err(err).Msg("failed to receive SQS messages")
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+				continue
+			}
+		}
+
+		var wg sync.WaitGroup
+		for i := range output.Messages {
+			wg.Go(func() {
+				s.handleMessage(&output.Messages[i], handle)
+			})
+		}
+		wg.Wait()
+	}
+}
+
+func (s SqsQueue) handleMessage(message *types.Message, handle func([]byte) error) {
+	if err := handle([]byte(aws.ToString(message.Body))); err != nil {
+		log.Err(err).Str("id", aws.ToString(message.MessageId)).Msg("failed to handle incoming compile request")
+		return
+	}
+
+	// Stop cancels receiving, but messages already handled still need acknowledgement.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	if _, err := s.sqsQueue.DeleteMessage(ctx, &sqs.DeleteMessageInput{
+		QueueUrl:      aws.String(s.config.QueueURL),
+		ReceiptHandle: message.ReceiptHandle,
+	}); err != nil {
+		log.Err(err).Str("id", aws.ToString(message.MessageId)).Msg("failed to delete SQS message")
+	}
 }
 
 func (s SqsQueue) HandleIncomingRequest(data []byte) error {
@@ -102,7 +117,10 @@ func (s SqsQueue) HandleIncomingRequest(data []byte) error {
 }
 
 func (s SqsQueue) SubmitMessageToQueue(data []byte) error {
-	_, err := s.sqsQueue.SendMessage(&sqs.SendMessageInput{
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	_, err := s.sqsQueue.SendMessage(ctx, &sqs.SendMessageInput{
 		MessageBody: aws.String(string(data)),
 		QueueUrl:    aws.String(s.config.QueueURL),
 	})
@@ -110,10 +128,9 @@ func (s SqsQueue) SubmitMessageToQueue(data []byte) error {
 	return err
 }
 
-func (s *SqsQueue) setStopFlag() {
-	s.stopFlag = true
-}
-
 func (s SqsQueue) Stop() {
-	s.setStopFlag()
+	if s.cancel != nil {
+		s.cancel()
+		<-s.done
+	}
 }
