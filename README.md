@@ -51,14 +51,11 @@ the loader executes them in Docker and records the result. Staging and productio
 | Kotlin   | 2.5.0        | https://kotlinlang.org/      | ✅️   | ✅️     |
 | Scala    | 3.10.1       | https://www.scala-lang.org/  | ✅️   | ✅️     |
 | Node.js  | 26.15.1      | https://nodejs.org           | ✅️   | ✅️     |
-| Python 2 | 2.7 (legacy) | https://pypy.org             | ✅️   | ✅️     |
-| Python 3 | 3.11         | https://pypy.org             | ✅️   | ✅️     |
+| Python 3 | 3.12         | https://pypy.org             | ✅️   | ✅️     |
 | Go       | 1.27.5       | https://go.dev               | ✅️   | ✅️     |
 | Ruby     | 4.0.10       | https://ruby-lang.org        | ✅️   | ✅️     |
 | Rust     | 1.100.1      | https://rust-lang.org        | ✅️   | ✅️     |
 | PHP      | 8.6.1        | https://www.php.net/         | ✅️   | ✅️     |
-
-Python 2 is retained for compatibility. Its interpreter and base OS no longer receive security updates.
 
 ## gVisor (https://gvisor.dev/)
 

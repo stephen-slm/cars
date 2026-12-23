@@ -34,31 +34,10 @@ type LanguageCompiler struct {
 	// e.g. virtual_machine_python.
 	VirtualMachineName string
 	SourceFile         string
-	// The file in which the given compiler will be writing too (standard
-	// output), since this file will be read when the response returned to the
-	// user.
-	OutputFile string
-	// The file in which the given compiler will be writing too (error output),
-	// since this file will be read when the response returned to the user.
-	OutputErrFile string
-
-	CompilerOutputFile string
 	InputFile          string
 }
 
 var Compilers = map[string]*LanguageCompiler{
-	"python2": {
-		Dockerfile:         "python2",
-		Language:           "Python 2 (pypy)",
-		runSteps:           "pypy /input/solution.py",
-		Interpreter:        true,
-		VirtualMachineName: "virtual_machine_python2",
-		SourceFile:         "solution.py",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
-		InputFile:          "input",
-	},
 	"python": {
 		Dockerfile:         "python",
 		Language:           "Python (pypy)",
@@ -66,9 +45,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        true,
 		VirtualMachineName: "virtual_machine_python",
 		SourceFile:         "solution.py",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 	"node": {
@@ -78,9 +54,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        true,
 		VirtualMachineName: "virtual_machine_node",
 		SourceFile:         "solution.js",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 	"ruby": {
@@ -90,9 +63,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        true,
 		VirtualMachineName: "virtual_machine_ruby",
 		SourceFile:         "solution.rb",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 	"rust": {
@@ -106,9 +76,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        false,
 		VirtualMachineName: "virtual_machine_rust",
 		SourceFile:         "solution.rs",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 	"go": {
@@ -123,9 +90,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        false,
 		VirtualMachineName: "virtual_machine_go",
 		SourceFile:         "solution.go",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 	"c": {
@@ -139,9 +103,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        false,
 		VirtualMachineName: "virtual_machine_gcc",
 		SourceFile:         "solution.c",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 	"cpp": {
@@ -155,9 +116,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        false,
 		VirtualMachineName: "virtual_machine_gcc",
 		SourceFile:         "solution.cpp",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 	"fsharp": {
@@ -173,9 +131,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        false,
 		VirtualMachineName: "virtual_machine_dotnet",
 		SourceFile:         "solution.fs",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 	"csharp": {
@@ -191,9 +146,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        false,
 		VirtualMachineName: "virtual_machine_dotnet",
 		SourceFile:         "solution.cs",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 	// Java is very picky when it comes to the names of files and the names of the solution
@@ -211,9 +163,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        false,
 		VirtualMachineName: "virtual_machine_openjdk",
 		SourceFile:         "Solution.java",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 	"scala": {
@@ -227,9 +176,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        false,
 		VirtualMachineName: "virtual_machine_openjdk",
 		SourceFile:         "Solution.scala",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 	"kotlin": {
@@ -243,9 +189,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        false,
 		VirtualMachineName: "virtual_machine_openjdk",
 		SourceFile:         "solution.kt",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 	"php": {
@@ -255,9 +198,6 @@ var Compilers = map[string]*LanguageCompiler{
 		Interpreter:        true,
 		VirtualMachineName: "virtual_machine_php",
 		SourceFile:         "solution.php",
-		OutputFile:         "output",
-		OutputErrFile:      "output_error",
-		CompilerOutputFile: "compile",
 		InputFile:          "input",
 	},
 }

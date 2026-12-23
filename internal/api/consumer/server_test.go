@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"gorm.io/gorm"
 
 	"compile-and-run-sandbox/internal/files"
@@ -84,6 +85,16 @@ func TestCompileRPC(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close() })
 	client := v1.NewConsumerServiceClient(conn)
 
+	supported, err := client.GetSupportedLanguages(ctx, &emptypb.Empty{})
+	require.NoError(t, err)
+	for _, language := range supported.GetLanguages() {
+		require.NotEqual(t, "python2", language.GetLanguageCode())
+	}
+	_, err = client.CreateCompile(ctx, &v1.CreateCompileRequest{Language: "python2", Source: source})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	_, err = client.GetTemplate(ctx, &v1.GetTemplateRequest{Language: "python2"})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+
 	_, err = client.CreateCompile(ctx, &v1.CreateCompileRequest{Language: "python", Source: "a"})
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 
@@ -98,4 +109,21 @@ func TestCompileRPC(t *testing.T) {
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 	_, err = client.GetCompileResult(ctx, &v1.GetCompileResultRequest{Id: "e9da0a09-1df3-4bfa-9ed1-08a1926136f0"})
 	require.Equal(t, codes.NotFound, status.Code(err))
+}
+
+func TestResultsRemainReadableAfterRemovingLanguage(t *testing.T) {
+	const id = "e9da0a09-1df3-4bfa-9ed1-08a1926136f0"
+	storage, err := files.NewFilesHandler(&files.Config{Local: &files.LocalConfig{LocalRootPath: t.TempDir()}})
+	require.NoError(t, err)
+	require.NoError(t, storage.WriteFile(&files.File{ID: id, Name: "output", Data: []byte("saved output")}))
+	server := Server{
+		FileHandler: storage,
+		Repo: &executionStore{execution: repository.Execution{
+			ID: id, Language: "python2", Status: "Finished",
+		}},
+	}
+	result, err := server.GetCompileResult(t.Context(), &v1.GetCompileResultRequest{Id: id})
+	require.NoError(t, err)
+	require.Equal(t, "python2", result.GetLanguage())
+	require.Equal(t, "saved output", result.GetOutput())
 }

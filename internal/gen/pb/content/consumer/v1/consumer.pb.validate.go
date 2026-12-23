@@ -161,7 +161,7 @@ func (m *GetTemplateRequest) validate(all bool) error {
 	if _, ok := _GetTemplateRequest_Language_InLookup[m.GetLanguage()]; !ok {
 		err := GetTemplateRequestValidationError{
 			field:  "Language",
-			reason: "value must be in list [python2 python node rust ruby go c cpp fsharp csharp java kotlin scala php]",
+			reason: "value must be in list [python node rust ruby go c cpp fsharp csharp java kotlin scala php]",
 		}
 		if !all {
 			return err
@@ -250,20 +250,19 @@ var _ interface {
 } = GetTemplateRequestValidationError{}
 
 var _GetTemplateRequest_Language_InLookup = map[string]struct{}{
-	"python2": {},
-	"python":  {},
-	"node":    {},
-	"rust":    {},
-	"ruby":    {},
-	"go":      {},
-	"c":       {},
-	"cpp":     {},
-	"fsharp":  {},
-	"csharp":  {},
-	"java":    {},
-	"kotlin":  {},
-	"scala":   {},
-	"php":     {},
+	"python": {},
+	"node":   {},
+	"rust":   {},
+	"ruby":   {},
+	"go":     {},
+	"c":      {},
+	"cpp":    {},
+	"fsharp": {},
+	"csharp": {},
+	"java":   {},
+	"kotlin": {},
+	"scala":  {},
+	"php":    {},
 }
 
 // Validate checks the field values on GetTemplateResponse with the rules
@@ -638,7 +637,7 @@ func (m *CreateCompileRequest) validate(all bool) error {
 	if _, ok := _CreateCompileRequest_Language_InLookup[m.GetLanguage()]; !ok {
 		err := CreateCompileRequestValidationError{
 			field:  "Language",
-			reason: "value must be in list [python2 python node rust ruby go c cpp fsharp csharp java kotlin scala php]",
+			reason: "value must be in list [python node rust ruby go c cpp fsharp csharp java kotlin scala php]",
 		}
 		if !all {
 			return err
@@ -738,20 +737,19 @@ var _ interface {
 } = CreateCompileRequestValidationError{}
 
 var _CreateCompileRequest_Language_InLookup = map[string]struct{}{
-	"python2": {},
-	"python":  {},
-	"node":    {},
-	"rust":    {},
-	"ruby":    {},
-	"go":      {},
-	"c":       {},
-	"cpp":     {},
-	"fsharp":  {},
-	"csharp":  {},
-	"java":    {},
-	"kotlin":  {},
-	"scala":   {},
-	"php":     {},
+	"python": {},
+	"node":   {},
+	"rust":   {},
+	"ruby":   {},
+	"go":     {},
+	"c":      {},
+	"cpp":    {},
+	"fsharp": {},
+	"csharp": {},
+	"java":   {},
+	"kotlin": {},
+	"scala":  {},
+	"php":    {},
 }
 
 // Validate checks the field values on CreateCompileResponse with the rules

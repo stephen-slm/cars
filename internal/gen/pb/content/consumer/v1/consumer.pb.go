@@ -568,18 +568,18 @@ const file_content_consumer_v1_consumer_proto_rawDesc = "" +
 	"\n" +
 	"\"content/consumer/v1/consumer.proto\x12\x13content.consumer.v1\x1a\x1bgoogle/protobuf/empty.proto\x1a\x17validate/validate.proto\"(\n" +
 	"\fPingResponse\x12\x18\n" +
-	"\amessage\x18\x01 \x01(\tR\amessage\"\x90\x01\n" +
-	"\x12GetTemplateRequest\x12z\n" +
-	"\blanguage\x18\x01 \x01(\tB^\xfaB[rYR\apython2R\x06pythonR\x04nodeR\x04rustR\x04rubyR\x02goR\x01cR\x03cppR\x06fsharpR\x06csharpR\x04javaR\x06kotlinR\x05scalaR\x03phpR\blanguage\"1\n" +
+	"\amessage\x18\x01 \x01(\tR\amessage\"\x87\x01\n" +
+	"\x12GetTemplateRequest\x12q\n" +
+	"\blanguage\x18\x01 \x01(\tBU\xfaBRrPR\x06pythonR\x04nodeR\x04rustR\x04rubyR\x02goR\x01cR\x03cppR\x06fsharpR\x06csharpR\x04javaR\x06kotlinR\x05scalaR\x03phpR\blanguage\"1\n" +
 	"\x13GetTemplateResponse\x12\x1a\n" +
 	"\btemplate\x18\x01 \x01(\tR\btemplate\"[\n" +
 	"\x11SupportedLanguage\x12#\n" +
 	"\rlanguage_code\x18\x01 \x01(\tR\flanguageCode\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\"e\n" +
 	"\x1dGetSupportedLanguagesResponse\x12D\n" +
-	"\tlanguages\x18\x01 \x03(\v2&.content.consumer.v1.SupportedLanguageR\tlanguages\"\x9d\x02\n" +
-	"\x14CreateCompileRequest\x12z\n" +
-	"\blanguage\x18\x01 \x01(\tB^\xfaB[rYR\apython2R\x06pythonR\x04nodeR\x04rustR\x04rubyR\x02goR\x01cR\x03cppR\x06fsharpR\x06csharpR\x04javaR\x06kotlinR\x05scalaR\x03phpR\blanguage\x12\"\n" +
+	"\tlanguages\x18\x01 \x03(\v2&.content.consumer.v1.SupportedLanguageR\tlanguages\"\x94\x02\n" +
+	"\x14CreateCompileRequest\x12q\n" +
+	"\blanguage\x18\x01 \x01(\tBU\xfaBRrPR\x06pythonR\x04nodeR\x04rustR\x04rubyR\x02goR\x01cR\x03cppR\x06fsharpR\x06csharpR\x04javaR\x06kotlinR\x05scalaR\x03phpR\blanguage\x12\"\n" +
 	"\x06source\x18\x02 \x01(\tB\n" +
 	"\xfaB\ar\x05\x10\x05\x18\x80\bR\x06source\x12(\n" +
 	"\x10standard_in_data\x18\x03 \x03(\tR\x0estandardInData\x12;\n" +
