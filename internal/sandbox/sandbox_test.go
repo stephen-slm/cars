@@ -4,13 +4,13 @@ package sandbox
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/docker/docker/client"
 	"github.com/google/uuid"
+	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -29,42 +29,42 @@ type SandboxSuite struct {
 	suite.Suite
 	manager *ContainerManager
 
-	id        uuid.UUID
-	request   Request
-	container *Container
+	request Request
 }
 
 func (s *SandboxSuite) SetupTest() {
 	LoadEmbeddedTemplateFiles()
 	LoadEmbeddedTestFiles()
 
-	dockerClient, dockerErr := client.NewClientWithOpts(client.FromEnv)
-	s.Nil(dockerErr, "docker is required")
+	dockerClient, dockerErr := client.New(client.FromEnv)
+	s.Require().NoError(dockerErr, "docker is required")
+	t := s.T()
+	t.Cleanup(func() {
+		if err := dockerClient.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
-	s.id = uuid.New()
 	s.ctx = context.Background()
-	s.manager = NewSandboxContainerManager(dockerClient, 10)
+	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+	defer cancel()
+	s.manager, dockerErr = NewSandboxContainerManager(ctx, dockerClient, 10)
+	s.Require().NoError(dockerErr)
+	t.Cleanup(s.manager.Stop)
 
+	profile := s.manager.Profile()
 	s.request = Request{
 		ID:               uuid.New().String(),
-		ExecutionProfile: GetProfileForMachine(),
-		Path:             filepath.Join(os.TempDir(), "executions", "raw", s.id.String()),
+		ExecutionProfile: &profile,
+		Path:             filepath.Join(s.T().TempDir(), "execution"),
 		SourceCode:       mustGetCompilerTemplateByLanguage("python"),
 		Compiler:         mustGetCompilerByLanguage("python"),
 		Test: &Test{
-			ID:                 s.id.String(),
+			ID:                 uuid.NewString(),
 			StdinData:          []string{"first line", "second line"},
 			ExpectedStdoutData: []string{"third line", "fourth line"},
 		},
 	}
-
-	s.container = NewSandboxContainer(&s.request, s.manager.dockerClient)
-	s.container.complete = make(chan string, 1)
-}
-
-// run after each test
-func (s *SandboxSuite) TearDownTest() {
-	defer s.container.cleanup() // nolint // test allow clean up
 }
 
 func (s *SandboxSuite) TestSimpleExecution() {
@@ -73,17 +73,14 @@ func (s *SandboxSuite) TestSimpleExecution() {
 		// but validating tests will be performed in another set of tests.
 		s.request.Test = nil
 
-		go s.manager.Start(s.ctx)
-		defer s.manager.Stop()
-
 		id, complete, err := s.manager.AddContainer(s.ctx, &s.request)
 
-		s.NoError(err)
-		s.NotNil(id)
+		s.Require().NoError(err)
+		s.Require().NotEmpty(id)
 
 		<-complete
 
-		result := s.manager.getContainer(id).GetResponse()
+		result := s.manager.GetResponse(s.ctx, id)
 
 		s.Equal(Finished.String(), result.Status.String())
 		s.Equal(NoTest.String(), result.TestStatus.String())

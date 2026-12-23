@@ -3,50 +3,71 @@ package sandbox
 import (
 	"context"
 	"sync"
-	"sync/atomic"
-	"time"
 
-	"github.com/pkg/errors"
-	"github.com/rs/zerolog/log"
+	"github.com/moby/moby/client"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/client"
-
+	"compile-and-run-sandbox/internal/config"
 	"compile-and-run-sandbox/internal/docker"
 )
 
 type ContainerManager struct {
 	containers   sync.Map
 	dockerClient *client.Client
+	profile      Profile
+	lifetime     context.Context
+	cancel       context.CancelFunc
 
-	// the limiter will be a buffered channel used to determine the number of possible
-	// containers that can be executed at any one time. When the container is removed
-	// the buffered channel will be popped, pushing will result in a block until the
-	// pop has been executed.
-	limiter  chan string
-	stopFlag int32
+	// A slot is held from startup until the consumer removes the container.
+	limiter chan struct{}
 }
 
-func NewSandboxContainerManager(dockerClient *client.Client, maxConcurrentContainers int) *ContainerManager {
-	manager := &ContainerManager{
-		limiter:      make(chan string, maxConcurrentContainers),
-		dockerClient: dockerClient,
-		containers:   sync.Map{},
+func NewSandboxContainerManager(ctx context.Context, dockerClient *client.Client, maxConcurrentContainers int) (*ContainerManager, error) {
+	info, err := docker.DaemonInfo(ctx, dockerClient)
+	if err != nil {
+		return nil, err
+	}
+	profile, err := profileForDaemon(config.GetCurrentEnvironment(), info)
+	if err != nil {
+		return nil, err
 	}
 
-	// a simple check that will do a log on start up.
-	docker.IsGvisorInstalled()
+	lifetime, cancel := context.WithCancel(context.Background())
+	return &ContainerManager{
+		limiter:      make(chan struct{}, maxConcurrentContainers),
+		dockerClient: dockerClient,
+		profile:      profile,
+		lifetime:     lifetime,
+		cancel:       cancel,
+	}, nil
+}
 
-	return manager
+// Profile returns a copy of the execution profile resolved for the daemon.
+func (s *ContainerManager) Profile() Profile {
+	return s.profile
 }
 
 func (s *ContainerManager) AddContainer(ctx context.Context, request *Request) (containerID string, complete <-chan string, err error) {
-	container := NewSandboxContainer(request, s.dockerClient)
+	select {
+	case <-ctx.Done():
+		return "", nil, ctx.Err()
+	case <-s.lifetime.Done():
+		return "", nil, s.lifetime.Err()
+	case s.limiter <- struct{}{}:
+	}
+	if err := s.lifetime.Err(); err != nil {
+		<-s.limiter
+		return "", nil, err
+	}
 
-	s.limiter <- request.ID
-	containerID, complete, err = container.Run(ctx)
+	startupCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(s.lifetime, cancel)
+	defer stop()
 
+	container := &Container{client: s.dockerClient, request: request}
+	containerID, complete, err = container.run(startupCtx, s.lifetime)
 	if err != nil {
+		<-s.limiter
 		return containerID, complete, err
 	}
 
@@ -55,16 +76,22 @@ func (s *ContainerManager) AddContainer(ctx context.Context, request *Request) (
 }
 
 func (s *ContainerManager) RemoveContainer(ctx context.Context, containerID string, kill bool) error {
-	if kill {
-		if container := s.getContainer(containerID); container != nil {
-			if err := s.dockerClient.ContainerKill(ctx, container.ID, "SIGKILL"); err != nil {
-				return errors.Wrap(err, "failed to kill the container")
-			}
-		}
+	ref, ok := s.containers.LoadAndDelete(containerID)
+	if !ok {
+		return nil
 	}
+	defer func() { <-s.limiter }()
 
-	<-s.limiter
-	s.containers.Delete(containerID)
+	container := ref.(*Container)
+	if kill {
+		err := container.remove(ctx, true)
+		container.cancelWait()
+		<-container.complete
+		return err
+	}
+	if !container.request.ExecutionProfile.AutoRemove {
+		return container.remove(ctx, false)
+	}
 	return nil
 }
 
@@ -77,42 +104,18 @@ func (s *ContainerManager) GetResponse(_ context.Context, containerID string) *R
 }
 
 func (s *ContainerManager) getContainer(id string) *Container {
-	if containerRef, ok := s.containers.Load(id); ok {
-		if container, castOk := containerRef.(*Container); castOk {
-			return container
-		}
+	ref, ok := s.containers.Load(id)
+	if !ok {
+		return nil
 	}
-	return nil
+	return ref.(*Container)
 }
 
+// Stop cancels the remaining container waits after the queue has drained.
 func (s *ContainerManager) Stop() {
-	log.Info().Msg("stopping sandbox manager")
-	atomic.StoreInt32(&s.stopFlag, 1)
-}
-
-// Start will allow the sandbox container to start listening to docker event
-// stream messages allowing the start of containers to be added to the processing
-func (s *ContainerManager) Start(ctx context.Context) {
-	msgs, errs := s.dockerClient.Events(ctx, types.EventsOptions{
-		Since: time.Now().Format(time.RFC3339),
+	s.cancel()
+	s.containers.Range(func(_, ref any) bool {
+		<-ref.(*Container).complete
+		return true
 	})
-
-	for {
-		if atomic.LoadInt32(&s.stopFlag) == 1 {
-			return
-		}
-
-		select {
-		case err := <-errs:
-			if err != nil {
-				log.Err(err).Msg("error from docker client")
-			}
-		case msg := <-msgs:
-			if container := s.getContainer(msg.ID); container != nil {
-				container.AddDockerEventMessage(&msg)
-			}
-		default:
-			time.Sleep(50 * time.Millisecond)
-		}
-	}
 }

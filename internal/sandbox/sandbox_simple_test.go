@@ -10,7 +10,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/docker/docker/client"
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/suite"
@@ -76,9 +75,6 @@ func LoadEmbeddedTestFiles() {
 type SimpleSandboxSuite struct {
 	ctx context.Context
 	suite.Suite
-	manager *ContainerManager
-
-	id        uuid.UUID
 	request   Request
 	container *Container
 }
@@ -86,33 +82,22 @@ type SimpleSandboxSuite struct {
 func (s *SimpleSandboxSuite) SetupTest() {
 	LoadEmbeddedTestFiles()
 
-	dockerClient, dockerErr := client.NewClientWithOpts(client.FromEnv)
-	s.Nil(dockerErr, "docker is required")
-
-	s.id = uuid.New()
 	s.ctx = context.Background()
-	s.manager = NewSandboxContainerManager(dockerClient, 10)
-
+	profile := profiles["development_linux"]
 	s.request = Request{
 		ID:               uuid.New().String(),
-		ExecutionProfile: GetProfileForMachine(),
-		Path:             filepath.Join(os.TempDir(), "executions", "raw", s.id.String()),
+		ExecutionProfile: &profile,
+		Path:             filepath.Join(s.T().TempDir(), "execution"),
 		SourceCode:       mustGetCompilerTestTemplateByLanguage(s.T(), "simple", "python"),
 		Compiler:         mustGetCompilerByLanguage("python"),
 		Test: &Test{
-			ID:                 s.id.String(),
+			ID:                 uuid.NewString(),
 			StdinData:          []string{"first line", "second line"},
 			ExpectedStdoutData: []string{"third line", "fourth line"},
 		},
 	}
 
-	s.container = NewSandboxContainer(&s.request, s.manager.dockerClient)
-	s.container.complete = make(chan string, 1)
-}
-
-// run after each test
-func (s *SimpleSandboxSuite) TearDownTest() {
-	defer s.container.cleanup() // nolint // test allow clean up
+	s.container = &Container{request: &s.request}
 }
 
 func (s *SimpleSandboxSuite) TestContainerPrepare() {

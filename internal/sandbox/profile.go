@@ -2,11 +2,11 @@ package sandbox
 
 import (
 	"fmt"
-	"sync"
 	"time"
 
+	"github.com/moby/moby/api/types/system"
+
 	"compile-and-run-sandbox/internal/config"
-	"compile-and-run-sandbox/internal/docker"
 	"compile-and-run-sandbox/internal/memory"
 )
 
@@ -46,14 +46,7 @@ type Profile struct {
 	MemorySwap memory.Memory
 }
 
-// ProfileValueMaps A map of profile ids to profiles, this mapping is used
-// between the consumer to determine which profile to use.
-var _ = map[uint]*Profile{
-	1: profiles["production"],
-}
-
-// Profiles is a list of all currently supported profiles in the system
-var profiles = map[string]*Profile{
+var profiles = map[string]Profile{
 	"development_linux": {
 		AutoRemove:      true,
 		CodeTimeout:     time.Second * 5,
@@ -88,38 +81,22 @@ var profiles = map[string]*Profile{
 	},
 }
 
-var gvisorOnce sync.Once
-
-// disableGVisorCheckWrapper checks to see if GVisor is installed and if it is
-// not installed then the runtime will be reset to the default.
-func disableGVisorCheckWrapper(profile *Profile) *Profile {
-	gvisorOnce.Do(func() {
-		if !docker.IsGvisorInstalled() {
-			profile.Runtime = Default
+func profileForDaemon(environment string, info system.Info) (Profile, error) {
+	profileName := environment
+	if environment == config.DevelopmentEnvironment {
+		profileName = "development_linux"
+		if info.OSType == "windows" {
+			profileName = "development_windows"
 		}
-
-	})
-	return profile
-}
-
-// GetProfileForMachine gets the current execution profile based on the
-// machine values, this is the operating system and environment the machine
-// is running on.
-func GetProfileForMachine() *Profile {
-	currentEnv := config.GetCurrentEnvironment()
-	currentOs := config.GetCurrentOs()
-
-	envProfile, envProfileExists := profiles[currentEnv]
-	envOsProfile, envOsProfileExists := profiles[fmt.Sprintf("%s_%s", currentEnv, currentOs)]
-
-	if !envOsProfileExists && !envProfileExists {
-		profile := profiles[config.DefaultEnvironment]
-		return disableGVisorCheckWrapper(profile)
 	}
 
-	if envOsProfileExists {
-		return disableGVisorCheckWrapper(envOsProfile)
+	profile := profiles[profileName]
+	if _, installed := info.Runtimes[string(GVisor)]; profile.Runtime == GVisor && !installed {
+		if environment != config.DevelopmentEnvironment {
+			return Profile{}, fmt.Errorf("%s requires Docker daemon to advertise the %q runtime", environment, GVisor)
+		}
+		profile.Runtime = Default
 	}
 
-	return disableGVisorCheckWrapper(envProfile)
+	return profile, nil
 }

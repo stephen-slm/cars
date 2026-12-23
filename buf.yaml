@@ -1,0 +1,27 @@
+version: v2
+modules:
+  - path: proto
+deps:
+  - buf.build/envoyproxy/protoc-gen-validate
+lint:
+  use:
+    - COMMENT_ENUM
+    - COMMENT_MESSAGE
+    - COMMENT_RPC
+    - COMMENT_SERVICE
+    - STANDARD
+    - UNARY_RPC
+  except:
+    - FIELD_NOT_REQUIRED
+    - PACKAGE_NO_IMPORT_CYCLE
+  enum_zero_value_suffix: _UNSPECIFIED
+  rpc_allow_google_protobuf_empty_requests: true
+  service_suffix: Service
+  disallow_comment_ignores: true
+breaking:
+  use:
+    - FILE
+  except:
+    - ENUM_VALUE_SAME_JSON_NAME
+    - EXTENSION_NO_DELETE
+    - FIELD_SAME_DEFAULT

@@ -1,4 +1,4 @@
-FROM golang:1.21-bullseye as BUILDER
+FROM golang:1.27.5-trixie AS BUILDER
 
 WORKDIR /app
 
@@ -8,9 +8,9 @@ RUN go mod download
 
 COPY . .
 
-RUN go build -o /runner ./cmd/services/cars-runner/main.go
+RUN CGO_ENABLED=0 go build -o /runner ./cmd/services/cars-runner
 
-FROM pypy:3.10-bullseye
+FROM pypy:3.11-8.0.1-trixie
 
 COPY --from=BUILDER /runner /runner
 

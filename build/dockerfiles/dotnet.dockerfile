@@ -1,4 +1,4 @@
-FROM golang:1.21-bullseye as BUILDER
+FROM golang:1.27.5-trixie AS BUILDER
 
 WORKDIR /app
 
@@ -8,20 +8,12 @@ RUN go mod download
 
 COPY . .
 
-RUN go build -o /runner ./cmd/services/cars-runner/main.go
+RUN CGO_ENABLED=0 go build -o /runner ./cmd/services/cars-runner
 
-FROM mcr.microsoft.com/dotnet/sdk:8.0
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute
 
 COPY --from=BUILDER /runner /runner
 
-RUN mkdir /template-f
-RUN mkdir /template-c
-
-RUN cd /template-f && dotnet new console -lang F# -f net8.0
-RUN cd /template-c && dotnet new console -lang c# -f net8.0
-
-RUN rm /template-f/Program.fs
-RUN rm /template-c/Program.cs
-
-RUN apt-get  update
-RUN apt-get install coreutils
+RUN dotnet new console --language 'F#' --framework net11.0 --output /template-f && \
+    dotnet new console --language 'C#' --framework net11.0 --output /template-c && \
+    rm /template-f/Program.fs /template-c/Program.cs

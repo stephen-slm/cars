@@ -30,7 +30,6 @@ func (l LocalFiles) WriteFile(file *File) error {
 	log.Debug().
 		Str("id", file.ID).
 		Str("name", file.Name).
-		Str("data", string(file.Data)).
 		Msg("writing file locally")
 
 	folderDirectory := filepath.Join(l.config.LocalRootPath, file.ID)
@@ -40,15 +39,7 @@ func (l LocalFiles) WriteFile(file *File) error {
 		return errors.Wrap(err, "failed to make required directories")
 	}
 
-	writeFile, writeFileErr := os.Create(filePath)
-
-	if writeFileErr != nil {
-		return errors.Wrapf(writeFileErr, "failed to create %s file", file.Name)
-	}
-
-	defer writeFile.Close()
-
-	if _, writeErr := writeFile.Write(file.Data); writeErr != nil {
+	if writeErr := os.WriteFile(filePath, file.Data, 0o640); writeErr != nil {
 		return errors.Wrapf(writeErr, "failed to write %s", file.Name)
 	}
 
@@ -86,10 +77,6 @@ func (l LocalFiles) WriteFiles(files ...*File) []error {
 func (l LocalFiles) GetFile(id string, name string) ([]byte, error) {
 	folderDirectory := filepath.Join(l.config.LocalRootPath, id)
 	filePath := filepath.Join(folderDirectory, name)
-
-	if _, err := os.Stat(filePath); errors.Is(err, os.ErrNotExist) {
-		return nil, errors.Wrapf(err, "cannot locate file %s", name)
-	}
 
 	data, err := os.ReadFile(filePath)
 

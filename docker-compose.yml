@@ -1,8 +1,6 @@
-version: "3.4"
-
 services:
   database:
-    image: postgres
+    image: postgres:19.0-trixie
     restart: always
     environment:
       POSTGRES_PASSWORD: root
@@ -10,9 +8,9 @@ services:
       POSTGRES_DB: compile
     command: -p 54320
     ports:
-      - "54320:54320"
+      - "127.0.0.1:54320:54320"
     healthcheck:
-      test: ["CMD", "pg_isready", "-d", "postgres" ]
+      test: ["CMD", "pg_isready", "-p", "54320", "-U", "root", "-d", "compile"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -20,19 +18,19 @@ services:
       - default
 
   nsqd:
-    image: nsqio/nsq
+    image: nsqio/nsq:v1.3.0
     command: /nsqd
     ports:
-      - "4150:4150"
-      - "4151:4151"
+      - "127.0.0.1:4150:4150"
+      - "127.0.0.1:4151:4151"
     networks:
       - default
 
   nsqadmin:
-    image: nsqio/nsq
+    image: nsqio/nsq:v1.3.0
     command: /nsqadmin --nsqd-http-address=nsqd:4151
     ports:
-      - "4171:4171"
+      - "127.0.0.1:4171:4171"
     networks:
       - default
 

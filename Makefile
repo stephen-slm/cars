@@ -5,18 +5,31 @@ install-hooks: ## Install git hooks
 	@sh ./scripts/install-hooks.sh
 
 
-.PHONY: install-tools
-install-tools: $(GOBIN) ## Install all tools into bin directory.
-	@go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.55.2
-	@go install mvdan.cc/gofumpt@v0.5.0
-	@go install github.com/bufbuild/buf/cmd/buf@v1.28.1
-	@go install github.com/envoyproxy/protoc-gen-validate@v1.0.2
+BUF_VERSION := v1.76.0
+GO_TOOLS_VERSION := v0.54.0
+GOLANGCI_LINT_VERSION := $(shell cat .golangci-lint-version)
 
-	@go install golang.org/x/tools/cmd/goimports
-	@go install github.com/golang/mock/mockgen
-	@go install google.golang.org/protobuf/cmd/protoc-gen-go
-	@go install google.golang.org/grpc/cmd/protoc-gen-go-grpc
-	@go install github.com/pseudomuto/protoc-gen-doc/cmd/protoc-gen-doc
+.PHONY: install-tools install-lint install-buf install-proto install-format install-stringer
+install-tools: install-lint install-proto install-format install-stringer ## Install all tools into bin directory.
+	@go install github.com/fullstorydev/grpcurl/cmd/grpcurl@v1.9.4
+
+install-lint:
+	@go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+
+install-buf:
+	@go install github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION)
+
+install-proto: install-buf
+	@go install github.com/envoyproxy/protoc-gen-validate@v1.3.4
+	@go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+	@go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
+	@go install github.com/pseudomuto/protoc-gen-doc/cmd/protoc-gen-doc@v1.5.1
+
+install-format:
+	@go install golang.org/x/tools/cmd/goimports@$(GO_TOOLS_VERSION)
+
+install-stringer:
+	@go install golang.org/x/tools/cmd/stringer@$(GO_TOOLS_VERSION)
 
 .PHONY: build
 build: ## Builds all services in this repository.
@@ -35,26 +48,26 @@ clean: ## Remove build artifacts.
 	rm -rf $(GOBIN)
 
 .PHONY: generate
-generate: install-tools ## Generate mocks, florence features and other code.
-	@go generate ./...
+generate: install-stringer ## Regenerate Go code.
+	@PATH="$(GOBIN):$$PATH" go generate ./...
 	@$(MAKE) fmt
 
 .PHONY: fmt
-fmt: install-tools ## Format code.
-	@$(GOBIN)/goimports -w -local "github.com/stephensli/" $(shell find . -type f -name '*.go' -not -path "./vendor/*")
+fmt: install-format ## Format code.
+	@$(GOBIN)/goimports -w .
 
 .PHONY: lint
-lint: install-tools ## Lint code.
+lint: install-lint ## Lint code.
 	@$(GOBIN)/golangci-lint run --config ./build/.golangci.yml ./...
 
 
 .PHONY: generate-proto
-generate-proto: install-tools ## Generate protobufs.
+generate-proto: install-proto ## Generate protobufs and endpoint documentation.
 	bash ./proto/gen.sh
 	@$(MAKE) fmt
 
 .PHONY: lint-proto
-lint-proto: install-tools ## Lint protobufs.
+lint-proto: install-buf ## Lint protobufs.
 	$(GOBIN)/buf lint
 
 .PHONY: test

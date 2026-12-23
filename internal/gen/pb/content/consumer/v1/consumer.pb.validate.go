@@ -72,7 +72,7 @@ type PingResponseMultiError []error
 
 // Error returns a concatenation of all the error messages it wraps.
 func (m PingResponseMultiError) Error() string {
-	var msgs []string
+	msgs := make([]string, 0, len(m))
 	for _, err := range m {
 		msgs = append(msgs, err.Error())
 	}
@@ -183,7 +183,7 @@ type GetTemplateRequestMultiError []error
 
 // Error returns a concatenation of all the error messages it wraps.
 func (m GetTemplateRequestMultiError) Error() string {
-	var msgs []string
+	msgs := make([]string, 0, len(m))
 	for _, err := range m {
 		msgs = append(msgs, err.Error())
 	}
@@ -304,7 +304,7 @@ type GetTemplateResponseMultiError []error
 
 // Error returns a concatenation of all the error messages it wraps.
 func (m GetTemplateResponseMultiError) Error() string {
-	var msgs []string
+	msgs := make([]string, 0, len(m))
 	for _, err := range m {
 		msgs = append(msgs, err.Error())
 	}
@@ -410,7 +410,7 @@ type SupportedLanguageMultiError []error
 
 // Error returns a concatenation of all the error messages it wraps.
 func (m SupportedLanguageMultiError) Error() string {
-	var msgs []string
+	msgs := make([]string, 0, len(m))
 	for _, err := range m {
 		msgs = append(msgs, err.Error())
 	}
@@ -546,7 +546,7 @@ type GetSupportedLanguagesResponseMultiError []error
 
 // Error returns a concatenation of all the error messages it wraps.
 func (m GetSupportedLanguagesResponseMultiError) Error() string {
-	var msgs []string
+	msgs := make([]string, 0, len(m))
 	for _, err := range m {
 		msgs = append(msgs, err.Error())
 	}
@@ -671,7 +671,7 @@ type CreateCompileRequestMultiError []error
 
 // Error returns a concatenation of all the error messages it wraps.
 func (m CreateCompileRequestMultiError) Error() string {
-	var msgs []string
+	msgs := make([]string, 0, len(m))
 	for _, err := range m {
 		msgs = append(msgs, err.Error())
 	}
@@ -792,7 +792,7 @@ type CreateCompileResponseMultiError []error
 
 // Error returns a concatenation of all the error messages it wraps.
 func (m CreateCompileResponseMultiError) Error() string {
-	var msgs []string
+	msgs := make([]string, 0, len(m))
 	for _, err := range m {
 		msgs = append(msgs, err.Error())
 	}
@@ -896,7 +896,7 @@ type GetCompileResultRequestMultiError []error
 
 // Error returns a concatenation of all the error messages it wraps.
 func (m GetCompileResultRequestMultiError) Error() string {
-	var msgs []string
+	msgs := make([]string, 0, len(m))
 	for _, err := range m {
 		msgs = append(msgs, err.Error())
 	}
@@ -1016,7 +1016,7 @@ type GetCompileResultResponseMultiError []error
 
 // Error returns a concatenation of all the error messages it wraps.
 func (m GetCompileResultResponseMultiError) Error() string {
-	var msgs []string
+	msgs := make([]string, 0, len(m))
 	for _, err := range m {
 		msgs = append(msgs, err.Error())
 	}

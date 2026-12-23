@@ -1,80 +1,56 @@
-Below includes the documentation of how to set up and run the platform (cars) locally, this includes building the
-language images and setting up the loader and runner. Steps to follow when making changes and how to test execute tests.
+# Running CARS locally
 
-- [Prerequisite](#prerequisite)
-- [Setup](#setup)
-	* [Building the language containers](#building-the-language-containers)
-	* [Local database and queue starting](#local-database-and-queue-starting)
-	* [Running the API and loader](#running-the-api-and-loader)
+## Prerequisites
 
-# Prerequisite
+- Go 1.27.5 or later, Make, and Docker Engine with API 1.40 or later, BuildKit, and the Docker Compose v2 plugin.
+- A Linux Docker daemon. The loader must be able to share its execution directory with the daemon through bind mounts.
+- A daemon with the `runsc` runtime for staging or production (`environment=staging` or `environment=production`). Development uses `runsc` when available and Docker's default runtime otherwise. Only use trusted code with the development fallback.
 
-| Application    | Version                         |
-|----------------|---------------------------------|
-| Docker         | v20.10.x                        | 
-| Docker Compose | v1.29.x                         | 
-| Golang         | v1.18.x                         | 
-| Make           | Modern                          |
-| modd           | https://github.com/cortesi/modd |
+## Start the services
 
-# Setup
-
-Running the application is broken up into three parts, building the language containers, running the local queue
-services
-and database setup, finally setting up and running the API and loader.
-
-| Binary | Description                                                                                                      |
-|--------|------------------------------------------------------------------------------------------------------------------|
-| API    | The API is the consumer-facing application that does input validation and puts the content into the queue.       |
-| Loader | The loader is the application that sets up the containers and communicates with docker directly to run the code. |
-| Runner | The runner is what is executed inside the container, this is what enforces limits, runs, and compiles the code.  |
-
-## Building the language containers
-
-Building the language containers is the first step in running the application locally. Each supported language has its
-supporting image which is run on user code execution. Each image contains a copy of the runner binary which means
-making changes to the runner will require re-creating all the language contains (some workaround for this).
-
-No language is required to be installed directly on the host machine for this application to work. All are done via
-docker images.
+From the repository root:
 
 ```bash
-# build all images for all supported languages
+# Build the language images. Rebuild after changing the runner.
 make build-languages
+# Or build just one image for local runner development:
+make build-languages/verbose CLANG=rust
 
-# Build all images for all supported languages with extra logging
-make build-languages/verbose
+# Start PostgreSQL and NSQ.
+docker compose up -d --wait
 
-# Build a single image for a single language 
-# This is easier for local runner development.
-make build-languages CLANG=rust
+# Build and start in separate terminals.
+make build
+./bin/cars-api
+./bin/cars-loader
 ```
 
-## Local database and queue starting
+The API listens on port 8080 over plaintext gRPC. Keep it behind an authenticated TLS proxy; do not expose it directly. The development database and NSQ ports are published on loopback only. Stop the backing services with `docker compose down`. For an existing database on an older PostgreSQL major, back up and migrate the data before replacing it with PostgreSQL 19.
 
-CARS requires a local database and queue to work, the application supports setting up a database and queue via a docker
-image. This can be done purely via a single docker-compose command. This will set up the queue and database. This must
-be in the root of the directory.
+To call `Ping` from Bash:
 
 ```bash
-# start the database and queue
-docker-compose up -d
-
-# stop the database and queue
-docker-compose down 
+make install-tools
+./bin/grpcurl -plaintext -protoset <(./bin/buf build --as-file-descriptor-set) \
+  localhost:8080 content.consumer.v1.ConsumerService/Ping
 ```
 
-## Running the API and loader
+## Configure the backends
 
-Finally, the loader and the API should be executed outside the docker-compose set up, this allows faster development and
-turn around since the loader cannot be executed within docker as it has to communicate with the docker engine.
+Set the same queue and file storage settings on the API and loader. Flags override their environment variables.
 
-First, ensure `modd` is installed, this is what will be used to restart the application on start.
+| Flag | Environment variable | Default |
+| --- | --- | --- |
+| `--database-connection-string` | `DATABASE_CONNECTION_STRING` | Local Compose PostgreSQL on `127.0.0.1:54320` |
+| `--nsq-address` / `--nsq-port` | `NSQ_ADDRESS` / `NSQ_PORT` | `127.0.0.1:4150` |
+| `--nsq-topic` / `--nsq-channel` | `NSQ_TOPIC` / `NSQ_CHANNEL` | `containers` / `main` |
+| `--sqs-queue` | `SQS_QUEUE` | Unset; use NSQ |
+| `--s3-bucket` | `S3_BUCKET` | Unset; use local files |
+| `--max-concurrent-containers` | `MAX_CONCURRENT_CONTAINERS` | `5` |
+| `--wait-time-seconds` | `WAIT_TIME_SECONDS` | `10` (SQS only) |
 
-```bash
-go install github.com/cortesi/modd/cmd/modd
-```
+S3 and SQS use the AWS SDK's standard region and credential configuration. For SQS, configure a dead-letter queue and set the visibility timeout longer than the maximum execution duration, including startup and artifact upload. With local storage the API and loader must share the same temporary directory.
 
-Next, execute `modd` in the root directly after the database and queue setup. If all is completed correctly then
-`INF listening on :8080` will be outputted into the console. You should now be able to access `http://localhost:8080`
-in the browser to view the API sample site and run an execution to validate the setup.
+## Verify changes
+
+Run `make test` for Go tests, `make lint` for Go lint, and `make lint-proto` for schema lint. Run `make generate-proto` after schema changes. `make test/e2e` also needs a running Docker daemon with the language images built.

@@ -5,9 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
-	grpc_recovery "github.com/grpc-ecosystem/go-grpc-middleware/recovery"
-	grpc_validator "github.com/grpc-ecosystem/go-grpc-middleware/validator"
+	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/recovery"
+	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/validator"
 
 	"compile-and-run-sandbox/internal/api/consumer"
 	v1 "compile-and-run-sandbox/internal/gen/pb/content/consumer/v1"
@@ -18,24 +17,11 @@ import (
 	"compile-and-run-sandbox/internal/parser"
 	"compile-and-run-sandbox/internal/sandbox"
 
-	"github.com/go-playground/locales/en"
-	ut "github.com/go-playground/universal-translator"
-	"github.com/go-playground/validator/v10"
 	"github.com/rs/zerolog/log"
-
-	enTranslations "github.com/go-playground/validator/v10/translations/en"
 
 	"compile-and-run-sandbox/internal/queue"
 	"compile-and-run-sandbox/internal/repository"
 )
-
-func getTranslator() ut.Translator {
-	english := en.New()
-	uni := ut.New(english, english)
-	translator, _ := uni.GetTranslator("en")
-
-	return translator
-}
 
 func main() {
 	log.Info().Msg("starting cars-api")
@@ -44,8 +30,6 @@ func main() {
 	sandbox.LoadEmbeddedTemplateFiles()
 
 	queueRunner, err := queue.NewQueue(&queue.Config{
-		ForceLocalMode: true,
-
 		Nsq: &queue.NsqConfig{
 			Topic:            args.NsqTopic,
 			Channel:          args.NsqChannel,
@@ -70,30 +54,17 @@ func main() {
 	repo, respErr := repository.NewRepository(args.DatabaseConn)
 
 	if respErr != nil {
-		log.Fatal().Err(respErr).Msg("failed to create database connection")
+		log.Fatal().Msg("failed to create database connection")
 	}
 
 	fileHandler, err := files.NewFilesHandler(&files.Config{
-		Local:          &files.LocalConfig{LocalRootPath: filepath.Join(os.TempDir(), "executions")},
-		S3:             &files.S3Config{BucketName: args.S3BucketName},
-		ForceLocalMode: true,
+		Local: &files.LocalConfig{LocalRootPath: filepath.Join(os.TempDir(), "executions")},
+		S3:    &files.S3Config{BucketName: args.S3BucketName},
 	})
 
 	if err != nil {
 		log.Fatal().Err(err).Msg("failed to create file handler")
 	}
-
-	if err != nil {
-		log.Fatal().Err(err).Msg("failed to create file handler")
-	}
-
-	validate := validator.New()
-	translator := getTranslator()
-
-	// register the validator with the translator to get clean readable generated
-	// error messages from validation actions. This massively simplifies returning
-	// error messages in the future.
-	_ = enTranslations.RegisterDefaultTranslations(validate, translator)
 
 	lis, err := net.Listen("tcp", ":8080")
 	if err != nil {
@@ -101,17 +72,15 @@ func main() {
 	}
 
 	server := grpc.NewServer(
-		grpc.UnaryInterceptor(grpc_middleware.ChainUnaryServer(
-			grpc_validator.UnaryServerInterceptor(),
-			grpc_recovery.UnaryServerInterceptor(),
-		)),
+		grpc.ChainUnaryInterceptor(
+			recovery.UnaryServerInterceptor(),
+			validator.UnaryServerInterceptor(),
+		),
 	)
 
 	v1.RegisterConsumerServiceServer(server, &consumer.Server{
 		FileHandler: fileHandler,
 		Repo:        repo,
-		Translator:  translator,
-		Validator:   validate,
 		Queue:       queueRunner,
 	})
 

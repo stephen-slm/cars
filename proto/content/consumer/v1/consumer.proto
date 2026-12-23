@@ -5,7 +5,7 @@ package content.consumer.v1;
 import "google/protobuf/empty.proto";
 import "validate/validate.proto";
 
-option go_package = "compile-and-run-sandbox/internal/gen/pb/consumer/v1";
+option go_package = "compile-and-run-sandbox/internal/gen/pb/content/consumer/v1";
 
 
 // The main consumer service to communicate with cars.
