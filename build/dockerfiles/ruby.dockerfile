@@ -10,6 +10,6 @@ COPY . .
 
 RUN CGO_ENABLED=0 go build -o /runner ./cmd/services/cars-runner
 
-FROM ruby:4.0.10-trixie
+FROM ruby:4.1.0-trixie
 
 COPY --from=BUILDER /runner /runner
